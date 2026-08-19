@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Journal
+Comment=Private journaling app with sync
+Exec=journal %U
+Icon=journal
+Type=Application
+Categories=Office;Utility;
+StartupWMClass=journal
+StartupNotify=true
+Terminal=false

@@ -83,9 +83,13 @@ custom_journal/
 │   ├── src/main/            # Main process (Cmd+L, dock, hiddenInset)
 │   ├── src/renderer/        # React UI (+ titlebar drag regions)
 │   └── entitlements.*.plist # macOS code signing
-├── linux-app/               ← Planned (design notes only, no source yet)
-│   ├── src/main/            # Main process (Alt+L, system tray)
-│   └── journal_server.desktop # Freedesktop entry
+├── linux-app/               ← Linux Electron app (built and packaged on Arch)
+│   ├── src/main/            # Main process (Alt+L, system tray, single-instance lock)
+│   ├── src/renderer/        # React UI (identical to the Windows renderer)
+│   ├── src/preload/         # Secure IPC bridge
+│   ├── build/icons/         # PNG icon set — the tray reads these at runtime
+│   ├── electron-builder.yml # pacman / AppImage / deb config
+│   └── journal.desktop      # Freedesktop entry (manual / run-from-source installs)
 └── iphone-app/              ← Planned (React Native / Swift)
     └── README.md
 ```
@@ -141,7 +145,7 @@ curl http://localhost:3377/api/health
 Each platform app follows the same pattern:
 
 ```bash
-cd windows-app   # or mac-app
+cd windows-app   # or mac-app, or linux-app
 
 npm install
 npx @electron/rebuild   # Rebuild native modules for Electron
@@ -152,6 +156,113 @@ npm run dev              # Starts Vite + Electron in dev mode
 # Production build
 npm run package          # Creates installer in dist-electron/
 ```
+
+#### Arch Linux
+
+The Linux app is built and tested on Arch. Install the toolchain first:
+
+```bash
+# Build toolchain — base-devel and python compile better-sqlite3 against Electron's headers
+sudo pacman -S --needed nodejs npm base-devel python git
+
+# fpm (which electron-builder uses for the .pacman and .deb targets) ships a
+# bundled Ruby 2.3 linked against libcrypt.so.1, which Arch replaced with
+# libcrypt.so.2. Without this the build dies with:
+#   ruby: error while loading shared libraries: libcrypt.so.1
+sudo pacman -S --needed libxcrypt-compat
+
+# Only needed to *run* the AppImage artifact
+sudo pacman -S --needed fuse2
+```
+
+> You do **not** need `dpkg` — electron-builder builds the `.deb` through its own
+> bundled fpm. `imagemagick` is only needed if you want to regenerate
+> `build/icons/` from `build/icon.png`; the icon set is already committed.
+
+Then build:
+
+```bash
+cd linux-app
+npm install
+npx @electron/rebuild   # REQUIRED — see the note below
+npm run package
+```
+
+`npx @electron/rebuild` is a genuine prerequisite here, not a formality.
+`better-sqlite3` is a native (non-N-API) addon, so it must be compiled against
+Electron 33's ABI. Packaging will **not** do it for you — `electron-builder.yml`
+sets `npmRebuild: false`, because electron-builder's own bundled rebuild step
+hangs forever at `preparing moduleName=bcrypt` on Node 26. Verify it worked:
+
+```bash
+nm -D node_modules/better-sqlite3/build/Release/better_sqlite3.node \
+  | grep -o 'node_register_module_v[0-9]*'
+# → node_register_module_v130
+```
+
+`130` is Electron 33's ABI. Any other value means the module was built against
+your system Node instead, and the app will die with a `NODE_MODULE_VERSION`
+error on the first database call.
+
+`bcrypt` is an N-API addon (`napi_register_module_v1`) and is ABI-independent, so
+it never needs rebuilding.
+
+> **On Node 26 the `npx @electron/rebuild` CLI itself crashes** before it does any
+> work, with `ReferenceError: require is not defined in ES module scope` from
+> `node_modules/yargs/yargs`. The library is fine — only its CLI wrapper is
+> broken. Drive it through its API instead:
+>
+> ```bash
+> cat > rebuild.cjs <<'EOF'
+> const { rebuild } = require('@electron/rebuild');
+> rebuild({
+>   buildPath: __dirname,
+>   electronVersion: require('electron/package.json').version,
+>   force: true,
+> }).then(() => console.log('rebuild ok'))
+>   .catch((e) => { console.error(e); process.exit(1); });
+> EOF
+> node rebuild.cjs && rm rebuild.cjs
+> ```
+>
+> Expect it to sit on `better-sqlite3` for several minutes — it compiles the full
+> SQLite amalgamation. Confirm with the `nm -D` check above.
+
+`npm run package` writes three artifacts to `dist-electron/`:
+
+| Artifact | Install |
+|---|---|
+| `Journal-1.0.0-linux-x64.pacman` | `sudo pacman -U dist-electron/Journal-1.0.0-linux-x64.pacman` |
+| `Journal-1.0.0-linux-x86_64.AppImage` | `chmod +x` and run — no install, needs `fuse2` |
+| `Journal-1.0.0-linux-amd64.deb` | `sudo dpkg -i …` on a Debian/Ubuntu box |
+
+The pacman package is named `journal` (not `custom-journal-linux`), so
+`pacman -Ql journal` and `sudo pacman -R journal` both work. It installs into
+`/opt/Journal`; the post-install script symlinks `/usr/bin/journal` → `/opt/Journal/journal`
+to put it on `$PATH`, and the post-remove script deletes that symlink again.
+Uninstalling leaves `~/.config/Journal/` alone — your entries and media survive.
+
+> **x64 only.** `better-sqlite3` and `bcrypt` are native modules and
+> electron-builder cannot cross-compile them; an arm64 artifact has to be built
+> *on* an arm64 machine, not by adding `arm64` to the target list.
+
+**Desktop environment notes**
+
+- **Tray icon on GNOME** — GNOME Shell has no built-in StatusNotifierItem host, so
+  the tray icon will not appear until you install
+  `gnome-shell-extension-appindicator` and enable *AppIndicator and
+  KStatusNotifierItem Support* in Extensions. KDE Plasma, XFCE and Cinnamon work
+  out of the box.
+- **Alt+L on Wayland** — compositors do not hand out global key grabs directly, so
+  Electron routes the shortcut through the XDG global-shortcuts portal. If it is
+  unavailable the console logs `Alt+L not registered` and the app falls back to
+  locking on blur, on minimize, and from the tray menu. Force an X11 comparison
+  run with `ELECTRON_OZONE_PLATFORM_HINT=x11 npm run dev`.
+- **Export dialogs** — under Wayland these go through the XDG desktop portal.
+  Install `xdg-desktop-portal` plus a backend (`xdg-desktop-portal-gtk` or
+  `-kde`), or you get a bare GTK fallback dialog. The export panel's *Reveal*
+  action additionally needs a file manager registered for `inode/directory`;
+  without one it is a silent no-op, though the export itself still succeeded.
 
 ### 3. First Launch
 
@@ -271,13 +382,37 @@ Picking one repaints every surface immediately — no restart. The choice is **l
 - Stays in dock when window closed (standard macOS behavior)
 - Dock badge shows unsynced entry count
 
-### Linux *(planned — the design below is not built yet)*
+### Linux
 - Standard window frame, Alt+L lock hotkey, Ctrl+\\ sidebar toggle
-- System tray icon with Show/Hide, Sync Now, Quit menu
-- Close minimizes to tray (app keeps running)
-- `--hidden` flag for autostart support
-- AppImage (portable) and `.deb` (installable) packages
-- `.desktop` file for application launcher integration
+- System tray icon with Show/Hide, Sync Now, Quit menu — *Sync Now* calls the sync
+  engine directly in the main process, so it works while the window is hidden
+- Close minimizes to tray (app keeps running); the tray's *Quit* is what actually exits
+- Second launch focuses the running window instead of opening a duplicate
+  (`requestSingleInstanceLock`) — important because the app lives in the tray
+- `--hidden` flag for autostart support (see below)
+- `.pacman` (Arch), AppImage (portable) and `.deb` packages
+- `.desktop` file for application launcher integration; WM_CLASS is `journal`,
+  set by the executable name rather than `app.setName()`
+- **No biometric unlock** — Linux has no standard, universally available biometric
+  API, so it is stubbed to report unavailable and the password is always used.
+  The fingerprint button and the Settings *Security* section hide themselves.
+- User data lives in `~/.config/Journal/` (database *and* media store)
+
+To start hidden in the tray on login, drop this in `~/.config/autostart/journal.desktop`:
+
+```ini
+[Desktop Entry]
+Name=Journal
+Comment=Private journaling app (autostart)
+Exec=journal --hidden
+Icon=journal
+Type=Application
+Categories=Office;Utility;
+StartupWMClass=journal
+X-GNOME-Autostart-enabled=true
+Terminal=false
+Hidden=false
+```
 
 ---
 
@@ -313,7 +448,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §7 for full request/response schemas, an
 - [x] Server implementation (API, auth, sync engine)
 - [x] Windows desktop app
 - [x] macOS desktop app
-- [ ] Linux desktop app (design notes written, no source yet)
+- [x] Linux desktop app (Arch — pacman, AppImage and deb artifacts)
 - [x] Rich-text editor with formatting toolbar (bold/italic/underline/color)
 - [x] Image attachments — synced to the server and mirrored to every device
 - [x] Google-Docs-style image placement — drag to position, corner-resize, five text-wrapping modes
@@ -334,7 +469,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §7 for full request/response schemas, an
 
 ## 🤝 Contributing
 
-This is a personal project. The codebase is organized so that each platform can be developed independently. See the `agent-*.md` files in each platform folder for detailed build instructions.
+This is a personal project. The codebase is organized so that each platform can be developed independently. Some platform folders still carry `agent-*.md` files with detailed build instructions; the Linux ones have been removed now that the app is built, so the Arch instructions above are the reference for `linux-app/`.
 
 ---
 
