@@ -266,7 +266,7 @@ Uninstalling leaves `~/.config/Journal/` alone — your entries and media surviv
 
 ### 3. First Launch
 
-1. Launch the app → you'll be prompted to **create a 6-digit PIN**
+1. Launch the app → you'll be prompted to **create a passphrase** (min 6 characters — letters, numbers and symbols)
 2. Open **Settings** → enter your server URL (e.g., `http://192.168.1.50:3377`)
 3. **Register** a new account or **Login** with existing credentials
 4. While you're in Settings, pick a **theme** under Appearance (Midnight, Pure Black, …)

@@ -460,6 +460,10 @@ export function setConfig(key: string, value: string): void {
   ).run(key, value, value);
 }
 
+export function deleteConfig(key: string): void {
+  db.prepare('DELETE FROM app_config WHERE key = ?').run(key);
+}
+
 export function getAllConfig(): Record<string, string> {
   const rows = db.prepare('SELECT key, value FROM app_config').all() as { key: string; value: string }[];
   const config: Record<string, string> = {};

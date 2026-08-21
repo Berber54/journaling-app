@@ -4,6 +4,7 @@ import {
   markEntriesSynced,
   getConfig,
   setConfig,
+  deleteConfig,
   getPendingSyncCount,
   getPendingSyncMedia,
   getPendingMediaCount,
@@ -182,7 +183,10 @@ export async function sync(): Promise<{ success: boolean; message: string }> {
   try {
     // ─── Phase 1: metadata ───────────────────────────────────
     const result = await withRetry(async () => {
-      const lastSyncTimestamp = getConfig('last_sync_timestamp');
+      // `|| null` matters: the server validates this field as an ISO datetime
+      // *or* null, so an empty string left in config would 400 the whole sync
+      // rather than falling back to a full pull.
+      const lastSyncTimestamp = getConfig('last_sync_timestamp') || null;
       const pendingEntries = getPendingSyncEntries();
       const pendingMedia = getPendingSyncMedia();
 
@@ -318,6 +322,15 @@ export async function login(serverUrl: string, username: string, password: strin
   setConfig('auth_user_id', data.userId);
   setConfig('username', username);
 
+  // Drop the incremental cursor so the sync below is a *full* pull.
+  //
+  // The cursor is a server timestamp, but the server answers "everything
+  // changed since then" scoped to the authenticated account. Carrying one
+  // across a login hides every entry that account already had: signing in on a
+  // new device — or switching accounts — leaves a recent cursor in place and
+  // the journals already on the server are silently never sent down.
+  deleteConfig('last_sync_timestamp');
+
   // Trigger initial sync
   setTimeout(() => sync().catch(console.error), 500);
 
@@ -341,6 +354,11 @@ export async function register(serverUrl: string, username: string, password: st
   setConfig('auth_token', data.token);
   setConfig('auth_user_id', data.userId);
   setConfig('username', username);
+
+  // The new account has nothing to pull, but a cursor may be left over from a
+  // previous login on this device. Clear it so the first sync is a full
+  // reconciliation instead of one anchored to another account's timeline.
+  deleteConfig('last_sync_timestamp');
 
   // Push any entries written before the account existed (and pull anything the
   // server already has for this account).
