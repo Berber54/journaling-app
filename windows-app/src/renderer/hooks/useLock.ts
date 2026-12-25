@@ -59,5 +59,13 @@ export function useLock() {
     setLocked(true);
   }, []);
 
-  return { locked, hasPin, loading, bioAvailable, unlock, unlockWithBiometric, setPin, lock };
+  /** Re-read whether Windows Hello should be offered — after Settings toggles it. */
+  const refreshBiometric = useCallback(async () => {
+    const pinExists = await window.electronAPI.hasPin();
+    const osBio = await window.electronAPI.biometricAvailable();
+    const pref = await window.electronAPI.settingsGet('biometric_enabled');
+    setBioAvailable(osBio && pinExists && pref !== 'false');
+  }, []);
+
+  return { locked, hasPin, loading, bioAvailable, unlock, unlockWithBiometric, setPin, lock, refreshBiometric };
 }

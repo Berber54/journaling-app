@@ -1,273 +1,340 @@
+/* ─── Sidebar ───────────────────────────────────────────────── */
 .sidebar {
-  width: 260px;
-  min-width: 260px;
+  flex: none;
+  position: relative;
+  width: var(--sidebar-width);
   height: 100%;
-  background: var(--bg-secondary);
-  border-right: 1px solid var(--border-default);
-  display: flex;
-  flex-direction: column;
+  background: var(--sidebar);
   overflow: hidden;
-  transition: width var(--transition-normal), min-width var(--transition-normal);
+  transition: width 0.32s var(--spring);
 }
 
-/* Collapsed: the entry list is gone, but every action it held stays reachable
-   from a narrow rail, so nothing is lost by hiding the list. */
-.sidebar.collapsed {
-  width: 56px;
-  min-width: 56px;
-  align-items: center;
+.sidebar.is-collapsed {
+  width: 0;
 }
 
-.sidebar-header {
-  padding: 20px 16px 14px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.sidebar-header-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-/* The title carries its own bottom margin when it stands alone; inside the
-   header row the row owns the spacing. */
-.sidebar-header-top .sidebar-title {
-  margin-bottom: 0;
-}
-
-.sidebar-collapse-btn {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: 0;
-  color: var(--text-muted);
-  font-family: var(--font-display);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
-}
-
-.sidebar-collapse-btn:hover {
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
-  border-color: var(--border-default);
-}
-
-/* ─── Collapsed rail ────────────────────────────────────────── */
-.sidebar-rail {
-  flex: 1;
-  width: 100%;
+/* Fixed width inside, so collapsing slides the content out instead of
+   squeezing it. */
+.sidebar-inner {
+  width: var(--sidebar-width);
+  height: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 20px 0 12px;
 }
 
-/* Pushes the footer icons to the bottom, mirroring the expanded layout. */
-.sidebar-rail-spacer {
-  flex: 1;
-}
-
-.sidebar-rail-btn {
+.sidebar-toolbar {
+  flex: none;
+  height: var(--titlebar-height);
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: 0;
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 0 14px;
 }
 
-.sidebar-rail-btn:hover {
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
-  border-color: var(--border-default);
-}
-
-.sidebar-rail-btn.primary {
-  background: var(--accent-primary);
-  border-color: var(--accent-primary);
-  color: #fff;
-  font-size: 18px;
-}
-
-.sidebar-rail-btn.primary:hover {
-  filter: brightness(1.12);
-  box-shadow: 0 0 18px -4px var(--accent-glow);
-}
-
-.sidebar-rail-divider {
-  width: 24px;
-  height: 1px;
-  background: var(--border-subtle);
-  margin: 2px 0;
-}
-
-.sidebar-title {
-  font-size: 13px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 2px;
-  color: var(--text-primary);
-  margin-bottom: 16px;
-  padding-left: 10px;
-  border-left: 3px solid var(--accent-primary);
-  line-height: 1.2;
-}
-
-.sidebar-new-btn {
-  width: 100%;
-  padding: 11px 16px;
-  background: var(--accent-primary);
-  color: white;
-  border: 1px solid var(--accent-primary);
-  border-radius: 0;
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-  cursor: pointer;
-  transition: filter var(--transition-fast), box-shadow var(--transition-fast);
-}
-
-.sidebar-new-btn:hover {
-  filter: brightness(1.12);
-  box-shadow: 0 0 18px -4px var(--accent-glow);
-}
-
-.sidebar-entries {
+.sidebar-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 8px 0;
+  padding: 4px 14px 16px;
 }
 
-.sidebar-month-group {
-  padding: 0 8px;
+/* ─── Insights card ─────────────────────────────────────────── */
+.insights-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 134px;
+  padding: 12px 14px 12px;
+  border-radius: 18px;
+  background: var(--insights-card);
+  color: #fff;
+  text-align: left;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(60, 30, 80, 0.12);
+  transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), filter 0.18s var(--ease);
 }
 
-.sidebar-month-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  padding: 12px 8px 4px;
+.insights-card::after {
+  /* Soft sheen across the top, like the glass Journal tiles. */
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 80% at 20% 0%, rgba(255, 255, 255, 0.16), transparent 60%);
+  pointer-events: none;
 }
 
-.sidebar-entry {
+.insights-card:hover {
+  filter: brightness(1.04);
+}
+
+.insights-card:active {
+  transform: scale(0.985);
+}
+
+.insights-card.is-selected,
+.photos-card.is-selected {
+  box-shadow: 0 0 0 2.5px var(--sidebar), 0 0 0 4.5px var(--accent);
+}
+
+.insights-card-label {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0.005em;
+  opacity: 0.96;
+}
+
+.insights-card-body {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.insights-card-streak {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.insights-card-number {
+  font-family: var(--font-rounded);
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.insights-card-unit {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
+  opacity: 0.9;
+}
+
+.insights-card-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 112px;
+}
+
+.insights-card-stat {
+  display: flex;
+  flex-direction: column;
+}
+
+.insights-card-stat-value {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-rounded);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.insights-card-stat-value svg {
+  opacity: 0.9;
+}
+
+.insights-card-stat-label {
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.84;
+  white-space: nowrap;
+}
+
+/* ─── Photos card (Journal's Places card, without the map) ──── */
+.photos-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 132px;
+  margin-top: 12px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--photos-card-empty);
+  color: #fff;
+  text-align: left;
+  transition: transform 0.18s var(--ease), filter 0.18s var(--ease), box-shadow 0.18s var(--ease);
+}
+
+.photos-card:hover {
+  filter: brightness(1.04);
+}
+
+.photos-card:active {
+  transform: scale(0.985);
+}
+
+.photos-card-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.photos-card-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.42) 0%, rgba(0, 0, 0, 0.08) 48%, transparent 70%);
+  pointer-events: none;
+}
+
+.photos-card.is-empty .photos-card-scrim {
+  background: radial-gradient(90% 90% at 85% 100%, rgba(255, 255, 255, 0.22), transparent 60%);
+}
+
+.photos-card-label {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 650;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.photos-card-count {
+  position: absolute;
+  top: 32px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-rounded);
+  font-size: 17px;
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+/* ─── Journals list ─────────────────────────────────────────── */
+.sidebar-section-header {
+  padding: 22px 12px 6px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--sidebar-header);
+}
+
+.sidebar-nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 10px 12px;
-  margin: 2px 0;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-  position: relative;
 }
 
-.sidebar-entry:hover {
-  background: var(--bg-tertiary);
+.sidebar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 42px;
+  padding: 0 14px 0 12px;
+  border-radius: 21px;
+  font-size: 15.5px;
+  color: var(--label);
+  text-align: left;
+  transition: background 0.14s var(--ease);
 }
 
-.sidebar-entry.active {
-  background: var(--bg-tertiary);
-  border-left: 3px solid var(--accent-primary);
-  padding-left: 9px;
+.sidebar-row:hover {
+  background: var(--sidebar-row-hover);
 }
 
-.sidebar-entry-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-primary);
+.sidebar-row.is-selected {
+  background: var(--sidebar-row-selected);
+  font-weight: 600;
+}
+
+.sidebar-row-icon {
+  flex: none;
+  width: 26px;
+  display: inline-flex;
+  justify-content: center;
+}
+
+.sidebar-row-icon.is-gray {
+  color: var(--sidebar-header);
+}
+
+.sidebar-row-icon.is-accent {
+  color: var(--accent);
+}
+
+.sidebar-row-label {
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.sidebar-entry-date {
-  font-size: 11px;
-  color: var(--text-muted);
+.sidebar-row-count {
+  flex: none;
+  font-size: 15px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--label-secondary);
 }
 
-.sidebar-entry-unsynced {
-  position: absolute;
-  top: 12px;
-  right: 10px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--warning);
-}
-
+/* ─── Footer: sync status + settings ────────────────────────── */
 .sidebar-footer {
-  padding: 12px 16px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.sidebar-footer-row {
+  flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 12px 22px;
 }
 
-.sidebar-export-btn {
-  width: 100%;
-  padding: 10px 14px;
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border: 1px solid var(--accent-primary);
-  border-radius: 0;
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-  cursor: pointer;
-  transition: background var(--transition-fast), box-shadow var(--transition-fast), filter var(--transition-fast);
+.sidebar-footer-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--label-secondary);
+  transition: background 0.14s var(--ease), color 0.14s var(--ease);
 }
 
-.sidebar-export-btn:hover {
-  background: var(--accent-primary);
-  color: #fff;
-  box-shadow: 0 0 18px -4px var(--accent-glow);
+.sidebar-footer-btn:hover {
+  background: var(--sidebar-row-hover);
+  color: var(--label);
 }
 
-.sidebar-settings-btn {
+.sync-status {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  background: none;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all var(--transition-fast);
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--label-secondary);
 }
 
-.sidebar-settings-btn:hover {
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
+.sync-status-icon {
+  flex: none;
+  display: inline-flex;
+}
+
+.sync-status-icon.is-spinning svg {
+  animation: spin 1.4s linear infinite;
+}
+
+.sync-status.is-busy {
+  color: var(--accent-text);
+}
+
+.sync-status-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

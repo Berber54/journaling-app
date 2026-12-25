@@ -8,21 +8,23 @@ A private, offline-first journaling app that syncs across all your devices via a
 
 ## ✨ Features
 
+- **Apple Journal Design** *(Windows)* — The Windows app is modelled on Apple's Journal for macOS and iPadOS 26: entry cards with photo collages, an Insights page with streaks, stats and a calendar, bookmarks, search, and Light / Dark / Automatic appearance. See [The Windows app](#-the-windows-app-apple-journal-design)
+- **Never Loses the Last Words** — Every way of leaving an entry writes it to disk first: switching windows, locking, minimising, closing the window, or pressing Done. A failed write is retried automatically, and the editor says so until it succeeds
 - **Cross-Platform** — Native apps for Windows and macOS (Linux and iPhone planned)
 - **Offline-First** — Write anytime, anywhere. Entries sync when you're back online
 - **Self-Hosted Sync** — Your Raspberry Pi is the server. Your data never leaves your network
-- **Instant Lock** — Hotkey lock (Alt+L / Cmd+L), auto-lock on focus loss and minimize
+- **Instant Lock** — Hotkey lock (Alt+L / Cmd+L), auto-lock on focus loss and minimize — immediately, or on Windows after a delay you choose (1 minute to 1 hour)
 - **Passphrase Protection** — Any-character passphrase (min 6 chars), bcrypt-hashed. No content visible when locked
 - **Windows Hello** — Optional fingerprint / face / device-PIN unlock (Windows)
-- **Rich-Text Editor** — Bold, italic, underline, and text colors
+- **Rich-Text Editor** — Bold, italic, underline, and text colors (the Windows app adds strikethrough and bulleted / numbered lists)
 - **Placed Photos & Video** — Insert from the toolbar, then drag the file where you want it and pick how the text behaves around it: in line, wrapped, break text, behind or in front — just like Google Docs. Video plays in place
 - **Media Sync That Handles Real Files** — Photos and videos sync to every device over resumable transfers. A 900 MB clip that loses wifi at 95% picks up where it stopped instead of starting over
 - **Export to Files** — Write out all your entries or just the ones you pick, as Markdown, plain text or JSON. Hand the files to an AI tool of your choosing, move them into another app, or keep a readable backup. Runs entirely on your device
 - **Editable Timestamps** — Backdate entries when importing from other journals
 - **Auto-Sync** — Syncs on save, on reconnect, and every 5 minutes in the background
-- **Collapsible Entry List** — Fold the left sidebar down to a slim icon rail (or back) with the toggle or **Ctrl/Cmd + \\**, for a full-width writing surface. New entry, export, settings and sync stay one click away, and the app reopens the way you left it
-- **Private Entry List** — The sidebar shows title and date only. No snippet of what you wrote is ever displayed next to it
-- **Colour Themes** — Six dark palettes, switchable in Settings → Appearance: Midnight, **Pure Black** (true `#000`, for OLED), Graphite, Evergreen, Plum and Ember. Applies instantly, stays on that device
+- **Collapsible Entry List** *(macOS, Linux)* — Fold the left sidebar down to a slim icon rail (or back) with the toggle or **Ctrl/Cmd + \\**, for a full-width writing surface. New entry, export, settings and sync stay one click away, and the app reopens the way you left it
+- **Private Entry List** *(macOS, Linux)* — The sidebar shows title and date only. No snippet of what you wrote is ever displayed next to it. The Windows app shows Journal-style previews instead; switch off **Settings → Entries → Show Previews** there for titles and dates only
+- **Colour Themes** *(macOS, Linux)* — Six dark palettes, switchable in Settings → Appearance: Midnight, **Pure Black** (true `#000`, for OLED), Graphite, Evergreen, Plum and Ember. Applies instantly, stays on that device
 
 ---
 
@@ -77,7 +79,7 @@ custom_journal/
 │   ├── src/main/            # Main process (Alt+L, blur-lock, IPC, export)
 │   ├── src/renderer/        # React UI (components, hooks, styles)
 │   ├── src/preload/         # Secure IPC bridge
-│   ├── src/shared/themes.ts # Colour theme catalogue (used by main *and* renderer)
+│   ├── src/shared/themes.ts # Appearance modes + window colours (used by main *and* renderer)
 │   └── AGENT-IMAGE-PLACEMENT-UPDATE.md  # Image placement: what changed + Windows test checklist
 ├── mac-app/                 ← macOS Electron app
 │   ├── src/main/            # Main process (Cmd+L, dock, hiddenInset)
@@ -266,10 +268,10 @@ Uninstalling leaves `~/.config/Journal/` alone — your entries and media surviv
 
 ### 3. First Launch
 
-1. Launch the app → you'll be prompted to **create a 6-digit PIN**
+1. Launch the app → you'll be prompted to **create a password** (at least 6 characters — letters, numbers and symbols all work)
 2. Open **Settings** → enter your server URL (e.g., `http://192.168.1.50:3377`)
 3. **Register** a new account or **Login** with existing credentials
-4. While you're in Settings, pick a **theme** under Appearance (Midnight, Pure Black, …)
+4. While you're in Settings, pick a **theme** under Appearance (Midnight, Pure Black, … on macOS and Linux; Automatic, Light or Dark on Windows)
 5. Start journaling! Entries auto-sync in the background
 
 ---
@@ -280,8 +282,8 @@ Uninstalling leaves `~/.config/Journal/` alone — your entries and media surviv
 |---------|---------------|
 | Local passphrase | Any-character passphrase (min 6), bcrypt-hashed (12 rounds), stored in local SQLite |
 | Biometric unlock | Windows Hello via WinRT `UserConsentVerifier` (opt-in; passphrase always remains a fallback) |
-| Lock triggers | Alt+L / Cmd+L hotkey, window blur, window minimize |
-| Lock screen | Full-window overlay with `backdrop-filter: blur(20px)` — no content leaks |
+| Lock triggers | Alt+L / Cmd+L hotkey, window blur, window minimize (Windows: immediately by default, or after the delay set in Settings → Lock → Require Password) |
+| Lock screen | Full-window overlay — no content leaks. macOS/Linux blur the page behind it (`backdrop-filter: blur(20px)`); Windows covers it with an opaque screen and hides the page underneath outright (`visibility: hidden` + `inert`) |
 | Server auth | JWT (HS256) with 24h expiry, auto-refresh on 401 (a recently-expired token can be exchanged for a new one) |
 | Password storage | bcrypt (12 rounds) on server |
 | Context isolation | Electron contextIsolation on + nodeIntegration off; renderer talks to the OS only through a locked-down preload bridge |
@@ -347,6 +349,54 @@ One file with no attachments gives you a save dialog and a single file exactly w
 
 ---
 
+## 🪟 The Windows App: Apple Journal Design
+
+From version 1.1, the Windows app is modelled on Apple's **Journal** for macOS and iPadOS 26. The macOS and Linux apps keep the design described under [Appearance](#-appearance) for now. All three read and write exactly the same entries, so they sync with each other as before.
+
+**Appearance.** *Automatic* follows Windows' light or dark mode, and switches when Windows does. *Light* or *Dark* fixes it. Set it in **Settings → Appearance**; it's stored on this PC only.
+
+**Sidebar.** It holds:
+- an **Insights** card: your current streak, entries this year and days journaled;
+- a **Photos** card: your most recent photo, which lists every entry with photos or videos when clicked;
+- **All Entries** and **Bookmarked**.
+
+The sidebar hides completely with its toolbar button or **Ctrl + \\**, and the app remembers whether it was open.
+
+**Entries.** Each entry is a card: its title, the first few lines, and a collage of up to four photos (a single photo sits beside the words). Cards are newest first and grouped by month. Right-click a card, or use its **…** button, to edit, bookmark, export or delete it. To show titles and dates only, so nothing you wrote is on screen if someone glances over, switch off **Settings → Entries → Show Previews**.
+
+**Bookmarks** live in each entry's **…** menu. They're kept on this PC and don't sync.
+
+**Insights** shows:
+- your current streak;
+- your longest and most recent daily streaks, and your longest and previous weekly streaks;
+- an entries chart for all time or any single year;
+- when in the day you tend to write;
+- the total words you've written and days you've journaled;
+- a calendar of your entries.
+
+All of it is computed on your PC from the entries already there.
+
+**Editor.**
+- The toolbar holds **Undo** and **Redo**, **Photo**, **Video** and **Date**, then **Aa** for formatting (bold, italic, underline, strikethrough, lists and colours), **…** (bookmark, change date, export, delete) and **✓ Done**.
+- A brand-new entry left empty is discarded when you leave it, so blank entries never pile up.
+
+**Lock.** **Settings → Lock → Require Password** decides how soon leaving the window locks the journal: *Immediately* (the default), or after 1, 5 or 15 minutes, or an hour. Coming back before then cancels the lock. **Alt + L** always locks at once. Locking never closes an open entry: after you unlock, it's exactly where you left it, caret and undo history included.
+
+**Saving.** Entries save as you type, after a short pause. Every way of leaving also writes immediately: switching windows, locking, minimising, closing the window, Done, opening another entry, or **Ctrl + S**. Closing the window uses a blocking write, so the app doesn't finish closing until your last words are on disk. If a write ever fails, the editor shows *Not saved yet — retrying*, tries again every few seconds, and keeps your edits until it succeeds.
+
+| Shortcut | Action |
+|---|---|
+| **Ctrl + N** | New entry |
+| **Ctrl + F** | Search entries |
+| **Ctrl + S** | Save now |
+| **Ctrl + B / I / U** | Bold / italic / underline |
+| **Ctrl + Z / Ctrl + Y** | Undo / redo |
+| **Ctrl + \\** | Show or hide the sidebar |
+| **Ctrl + ,** | Settings |
+| **Alt + L** | Lock the journal |
+
+---
+
 ## 🎨 Appearance
 
 **The entry list folds away.** The « button in the sidebar header — or **Ctrl + \\** (**Cmd + \\** on macOS) — collapses it to a 56px rail, giving the editor the full window. The rail keeps the buttons that matter: new entry, export, settings, and the sync dot. Press it again (or click ») to bring the list back. The app remembers the state per device, so it opens the way you left it.
@@ -371,9 +421,11 @@ Picking one repaints every surface immediately — no restart. The choice is **l
 ## 🖥️ Platform Specifics
 
 ### Windows
-- Standard window frame, Alt+L lock hotkey, Ctrl+\\ sidebar toggle
+- No separate title strip: each pane's toolbar is the title bar, and Windows draws the minimise / maximise / close buttons over its top-right corner, recoloured to match whatever is under them (`titleBarStyle: 'hidden'` + `titleBarOverlay`)
+- Alt+L lock hotkey, Ctrl+\\ sidebar toggle, plus the shortcuts listed under [The Windows app](#-the-windows-app-apple-journal-design)
 - NSIS installer (`.exe`) — pinnable to taskbar, shows in Start Menu/Search
 - App quits on window close
+- `JOURNAL_USER_DATA=<folder>` starts the app on a separate data folder — database, media, settings and all — so changes can be tried without going near your real journal
 
 ### macOS
 - Hidden titlebar with inset traffic lights (`titleBarStyle: 'hiddenInset'`) — the collapsed rail takes over as the drag region and clears the traffic lights
@@ -458,6 +510,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §7 for full request/response schemas, an
 - [x] Windows Hello biometric unlock
 - [x] Collapsible entry list (icon rail + Ctrl/Cmd + \\)
 - [x] Colour themes, including a pure-black OLED theme
+- [x] Apple Journal–style Windows app — entry cards, Insights, bookmarks, search, light & dark (v1.1)
 - [ ] iPhone app (React Native or native Swift)
 - [ ] Journal search (full-text search via SQLite FTS5)
 - [ ] Journal tags / categories

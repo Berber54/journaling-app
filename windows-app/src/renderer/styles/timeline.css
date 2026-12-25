@@ -1,0 +1,313 @@
+/* ─── Entry timeline ────────────────────────────────────────── */
+.timeline-column {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 2px 44px 120px;
+}
+
+.timeline-heading {
+  padding: 4px 4px 0;
+  margin-bottom: 22px;
+}
+
+.timeline-month {
+  margin: 30px 4px 12px;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--label);
+}
+
+.timeline-group:first-of-type .timeline-month {
+  margin-top: 4px;
+}
+
+.timeline-empty-mark {
+  margin-bottom: 14px;
+  filter: drop-shadow(0 6px 18px rgba(110, 80, 200, 0.25));
+}
+
+.search-field input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  display: none;
+}
+
+/* ─── Card ──────────────────────────────────────────────────── */
+.entry-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 18px;
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  outline: none;
+  overflow: hidden;
+  cursor: default;
+  animation: riseIn 0.32s var(--ease-out) both;
+  transition: box-shadow 0.2s var(--ease), transform 0.2s var(--ease);
+}
+
+:root[data-theme='dark'] .entry-card {
+  box-shadow: 0 0 0 0.5px var(--card-border), var(--card-shadow);
+}
+
+.entry-card:hover {
+  box-shadow: var(--card-shadow-hover);
+}
+
+:root[data-theme='dark'] .entry-card:hover {
+  box-shadow: 0 0 0 0.5px var(--card-border), var(--card-shadow-hover);
+}
+
+.entry-card:active {
+  transform: scale(0.996);
+}
+
+.entry-card:focus-visible {
+  box-shadow: var(--card-shadow), 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.entry-card-main {
+  display: flex;
+  gap: 18px;
+  padding: 14px 18px 14px;
+}
+
+.entry-card.is-split .entry-card-main {
+  padding: 14px 18px 14px 14px;
+}
+
+.entry-card-thumb {
+  flex: 0 0 34%;
+  max-width: 300px;
+}
+
+.entry-card-thumb .collage {
+  margin: 0;
+  aspect-ratio: 4 / 3;
+  border-radius: 14px;
+}
+
+.entry-card-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.entry-card-title {
+  font-family: var(--font-display);
+  font-size: 18.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.008em;
+  color: var(--label);
+  overflow-wrap: anywhere;
+}
+
+.entry-card-body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  font-size: 16px;
+  line-height: 1.47;
+  color: var(--label);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.entry-card.is-split .entry-card-body {
+  -webkit-line-clamp: 6;
+}
+
+.entry-card-body.is-blank {
+  color: var(--label-tertiary);
+}
+
+.entry-card-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 8px 0 12px;
+  border-top: 0.5px solid var(--separator);
+}
+
+/* Photos only: the same 4px inset below the collage as at its sides. */
+.collage + .entry-card-footer {
+  margin-top: 4px;
+}
+
+.entry-card-journal {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--journal-chip);
+}
+
+.entry-card-date {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--label-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.entry-card-bookmark {
+  flex: none;
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.entry-card-more {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--label-secondary);
+  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.entry-card-more:hover {
+  background: var(--fill);
+  color: var(--label);
+}
+
+/* ─── Photo collage ─────────────────────────────────────────── */
+.collage {
+  display: grid;
+  gap: 4px;
+  margin: 4px 4px 0;
+  border-radius: 16px;
+  overflow: hidden;
+  aspect-ratio: 2 / 1;
+}
+
+.collage-1 {
+  grid-template-columns: 1fr;
+  aspect-ratio: 16 / 9;
+  max-height: 480px;
+}
+
+.collage-2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.collage-3 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+.collage-3 .tile-0 {
+  grid-row: span 2;
+}
+
+.collage-4 {
+  grid-template-columns: 2fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+.collage-4 .tile-0 {
+  grid-row: span 2;
+}
+
+.collage-4 .tile-1 {
+  grid-column: span 2;
+}
+
+.tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--placeholder-tile);
+}
+
+.tile img,
+.tile video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.tile-pending {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--label-tertiary);
+}
+
+.tile-play {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 2px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(8px);
+  color: #fff;
+}
+
+.tile-more {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.36);
+  color: #fff;
+  font-family: var(--font-rounded);
+  font-size: 26px;
+  font-weight: 700;
+}
+
+/* ─── New entry button ──────────────────────────────────────── */
+.fab {
+  position: absolute;
+  right: 28px;
+  bottom: 28px;
+  z-index: 40;
+  width: 54px;
+  height: 54px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 42%, transparent), 0 2px 6px rgba(0, 0, 0, 0.12);
+  transition: transform 0.18s var(--spring), background 0.15s var(--ease), box-shadow 0.18s var(--ease);
+}
+
+.fab:hover {
+  background: var(--accent-hover);
+  transform: scale(1.05);
+}
+
+.fab:active {
+  transform: scale(0.95);
+  background: var(--accent-pressed);
+}

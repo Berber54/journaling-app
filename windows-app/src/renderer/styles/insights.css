@@ -1,0 +1,891 @@
+/* ─── Insights ──────────────────────────────────────────────── */
+.insights-column {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 2px 44px 80px;
+  container-type: inline-size;
+}
+
+.insights-title {
+  padding: 4px 4px 0;
+}
+
+.ins-section {
+  margin-top: 26px;
+}
+
+.ins-section-title {
+  padding: 0 4px 10px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--label-secondary);
+}
+
+.ins-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.ins-grid-streaks,
+.ins-grid-stats {
+  grid-template-columns: 1.34fr 1fr 1fr;
+}
+
+@container (max-width: 860px) {
+  .ins-grid-streaks,
+  .ins-grid-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .current-streak,
+  .stat-entries {
+    grid-column: span 2;
+  }
+}
+
+.ins-card {
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+
+:root[data-theme='dark'] .ins-card {
+  box-shadow: 0 0 0 0.5px var(--card-border);
+}
+
+/* ─── Current streak ────────────────────────────────────────── */
+.current-streak {
+  position: relative;
+  min-height: 300px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 22px 18px;
+  border-radius: var(--radius-card);
+  background: var(--streak-card);
+  color: #fff;
+  text-align: center;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.current-streak-ribbons {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  opacity: 0.85;
+}
+
+.current-streak-label {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  opacity: 0.88;
+}
+
+.current-streak-number {
+  margin-top: auto;
+  font-family: var(--font-rounded);
+  font-size: 104px;
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  text-shadow: 0 4px 24px rgba(10, 10, 40, 0.35);
+}
+
+.current-streak-unit {
+  margin-bottom: auto;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-shadow: 0 2px 12px rgba(10, 10, 40, 0.35);
+}
+
+.current-streak-message {
+  max-width: 330px;
+  margin-top: 14px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.current-streak-message strong {
+  color: #fff;
+  font-weight: 600;
+}
+
+/* ─── Streak tiles ──────────────────────────────────────────── */
+.streak-pair {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+}
+
+.streak-divider {
+  height: 0.5px;
+  margin: 12px 0;
+  background: var(--separator);
+}
+
+.streak-block {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.streak-block-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.streak-block-name {
+  display: flex;
+  flex-direction: column;
+  font-size: 16px;
+  line-height: 1.22;
+  color: var(--label-secondary);
+}
+
+.streak-block-name strong {
+  font-family: var(--font-display);
+  font-weight: 650;
+  color: var(--label);
+}
+
+.streak-block-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.streak-block-number {
+  font-family: var(--font-rounded);
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.streak-block-unit {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.streak-block.tone-red .streak-block-number,
+.streak-block.tone-red .streak-block-unit {
+  color: var(--streak-red);
+}
+
+.streak-block.tone-purple .streak-block-number,
+.streak-block.tone-purple .streak-block-unit {
+  color: var(--streak-purple);
+}
+
+.streak-block.tone-gray .streak-block-number,
+.streak-block.tone-gray .streak-block-unit {
+  color: var(--label-secondary);
+}
+
+.streak-dots {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 16px;
+  margin: 14px 0 6px;
+  --tone: var(--label-tertiary);
+  --tone-soft: color-mix(in srgb, var(--label-tertiary) 70%, transparent);
+}
+
+.streak-dots.tone-red {
+  --tone: var(--streak-red);
+  --tone-soft: color-mix(in srgb, var(--streak-red) 40%, transparent);
+}
+
+.streak-dots.tone-purple {
+  --tone: var(--streak-purple);
+  --tone-soft: color-mix(in srgb, var(--streak-purple) 42%, transparent);
+}
+
+.streak-dots.tone-gray {
+  --tone: var(--label-secondary);
+  --tone-soft: color-mix(in srgb, var(--label-tertiary) 80%, transparent);
+}
+
+.streak-dots-line {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--tone-soft);
+}
+
+.streak-dots.is-empty {
+  justify-content: flex-end;
+}
+
+.streak-dot {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone-soft);
+}
+
+.streak-dot.is-start {
+  width: 11px;
+  height: 11px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 3px var(--tone-soft);
+}
+
+.streak-dot.is-end {
+  width: 13px;
+  height: 13px;
+  background: var(--tone);
+}
+
+.streak-dot.is-hollow {
+  width: 11px;
+  height: 11px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 2px var(--tone-soft);
+}
+
+.streak-block-dates {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--label-secondary);
+}
+
+.streak-block-dates .is-end {
+  text-align: right;
+}
+
+/* ─── Stat tiles ────────────────────────────────────────────── */
+.stat-tile {
+  position: relative;
+  border-radius: var(--radius-card);
+  color: #fff;
+  isolation: isolate;
+}
+
+.stat-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(110% 70% at 15% 0%, rgba(255, 255, 255, 0.14), transparent 60%);
+  pointer-events: none;
+}
+
+.stat-tile-label {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  opacity: 0.92;
+}
+
+.stat-tile-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 15px;
+  font-weight: 600;
+  opacity: 0.92;
+}
+
+.ins-stack {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Entries */
+.stat-entries {
+  display: flex;
+  flex-direction: column;
+  min-height: 236px;
+  padding: 16px 16px 16px 18px;
+  background: var(--stats-card);
+}
+
+.stat-entries-top {
+  flex: 1;
+  display: flex;
+  gap: 18px;
+  align-items: stretch;
+}
+
+.stat-hero {
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+}
+
+.stat-hero-number {
+  font-family: var(--font-rounded);
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.stat-hero-label {
+  margin-top: 2px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.stat-entries-row,
+.stat-journaled-row {
+  display: flex;
+  gap: 22px;
+  margin-top: auto;
+  padding-top: 16px;
+}
+
+.stat-mini {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stat-mini-number {
+  font-family: var(--font-rounded);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.stat-mini-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
+/* Bar chart: one white series on the tile. */
+.bar-chart {
+  flex: 1;
+  min-width: 0;
+  margin: 6px 0 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Grows with the tile; every mark inside is placed in percentages. */
+.bar-plot {
+  position: relative;
+  flex: 1;
+  min-height: 84px;
+  max-height: 150px;
+  margin-right: 24px;
+}
+
+.bar-grid {
+  position: absolute;
+  left: 0;
+  right: -24px;
+  height: 0;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.3);
+}
+
+.bar-tick {
+  position: absolute;
+  right: 0;
+  top: -7px;
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.bar-columns {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.bar-col {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  outline: none;
+  border-radius: 4px;
+}
+
+.bar-col:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.bar {
+  width: 4px;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: rgba(255, 255, 255, 0.9);
+  transition: background 0.12s var(--ease), transform 0.12s var(--ease);
+}
+
+.bar-col.is-active .bar {
+  background: #fff;
+  transform: scaleX(1.35);
+}
+
+.bar-tip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: rgba(24, 22, 42, 0.9);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  animation: popIn 0.12s var(--ease-out);
+}
+
+.bar-tip.is-left {
+  left: auto;
+  right: 50%;
+  transform: translateX(14px);
+}
+
+.bar-tip small {
+  font-size: 10.5px;
+  opacity: 0.72;
+}
+
+.bar-axis {
+  display: flex;
+  margin: 6px 24px 0 0;
+}
+
+.bar-axis span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 650;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.bar-axis span.is-future {
+  opacity: 0.45;
+}
+
+/* The Entries tile's own period switch, as in Journal: plain labels with
+   the chosen one sitting in a darker capsule. */
+.stat-period {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 14px;
+}
+
+.stat-period button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.72);
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.stat-period button:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.stat-period button.is-selected {
+  color: #fff;
+  background: rgba(28, 26, 84, 0.42);
+}
+
+.stat-period button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.8);
+  outline-offset: 1px;
+}
+
+/* When you write */
+.stat-rhythm {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 12px;
+  background: var(--rhythm-card);
+  text-align: center;
+}
+
+.stat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.stat-chip b {
+  font-weight: 600;
+  opacity: 0.66;
+}
+
+.stat-rhythm-empty {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+/* Written */
+.stat-written {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: var(--written-card);
+  text-align: center;
+}
+
+.stat-written-number {
+  font-family: var(--font-rounded);
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+/* Journaled */
+.stat-journaled {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 18px 16px 16px;
+  background: var(--journaled-card);
+  text-align: center;
+}
+
+.stat-journaled-number {
+  margin-top: 10px;
+  font-family: var(--font-rounded);
+  font-size: 68px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.stat-journaled-unit {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.stat-journaled-row {
+  width: 100%;
+  justify-content: space-around;
+}
+
+.stat-journaled-row .stat-mini {
+  align-items: center;
+}
+
+/* ─── Calendar ──────────────────────────────────────────────── */
+.calendar-card {
+  display: grid;
+  grid-template-columns: minmax(300px, 1.05fr) 1fr;
+  min-height: 360px;
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+
+:root[data-theme='dark'] .calendar-card {
+  box-shadow: 0 0 0 0.5px var(--card-border);
+}
+
+@container (max-width: 720px) {
+  .calendar-card {
+    grid-template-columns: 1fr;
+  }
+
+  .calendar-day-panel {
+    min-height: 220px;
+  }
+}
+
+.calendar-month {
+  padding: 16px 18px 14px;
+}
+
+.calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.calendar-title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.calendar-nav {
+  display: flex;
+  gap: 4px;
+}
+
+.calendar-nav button {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--accent-text);
+}
+
+.calendar-nav button:hover {
+  background: var(--fill);
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 2px;
+  justify-items: center;
+}
+
+.calendar-weekday {
+  padding-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-tertiary);
+}
+
+.calendar-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 42px;
+  padding-top: 2px;
+  border-radius: 12px;
+}
+
+.calendar-day-number {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--label);
+  transition: background 0.12s var(--ease);
+}
+
+.calendar-day:hover .calendar-day-number {
+  background: var(--fill);
+}
+
+.calendar-day.is-future .calendar-day-number {
+  color: var(--label-tertiary);
+}
+
+.calendar-day.is-today .calendar-day-number {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 650;
+}
+
+.calendar-day.is-selected .calendar-day-number {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
+
+.calendar-day-dot {
+  width: 5px;
+  height: 5px;
+  margin: 3px 0 2px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.calendar-day.has-entries .calendar-day-dot {
+  background: var(--accent);
+}
+
+.calendar-day-panel {
+  position: relative;
+  display: flex;
+  padding: 6px;
+}
+
+.calendar-none,
+.calendar-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--fill);
+  color: var(--label-secondary);
+  font-size: 14px;
+}
+
+.calendar-none {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.calendar-none-date,
+.calendar-list-date {
+  font-weight: 650;
+  color: var(--label);
+}
+
+.calendar-list {
+  overflow-y: auto;
+}
+
+.calendar-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--card);
+  text-align: left;
+  transition: box-shadow 0.15s var(--ease);
+}
+
+.calendar-entry:hover {
+  box-shadow: var(--card-shadow-hover);
+}
+
+.calendar-entry strong {
+  font-size: 15px;
+  color: var(--label);
+}
+
+.calendar-entry span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--label);
+  white-space: pre-line;
+}
+
+.calendar-entry small {
+  font-size: 12px;
+  color: var(--label-secondary);
+}
+
+.calendar-cover {
+  position: relative;
+  flex: 1;
+  border-radius: 16px;
+  overflow: hidden;
+  text-align: left;
+  color: #fff;
+}
+
+.calendar-cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.4s var(--ease-out);
+}
+
+.calendar-cover:hover img {
+  transform: scale(1.025);
+}
+
+.calendar-cover-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.12) 38%, transparent 60%);
+}
+
+.calendar-cover-text {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.calendar-cover-text strong {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 650;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.3);
+}
+
+.calendar-cover-text small {
+  font-size: 12.5px;
+  opacity: 0.86;
+}
+
+.calendar-cover-more {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(10px);
+  font-size: 12px;
+  font-weight: 600;
+}

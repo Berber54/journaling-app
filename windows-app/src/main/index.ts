@@ -1,11 +1,21 @@
-import { app, BrowserWindow, globalShortcut, protocol } from 'electron';
+// First, before anything touches the database: honours JOURNAL_USER_DATA.
+import './devDataDir.js';
+import { app, BrowserWindow, globalShortcut, nativeTheme, protocol } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerIpcHandlers } from './ipcHandlers.js';
 import { startNetworkMonitor, stopNetworkMonitor } from './networkMonitor.js';
 import { closeDatabase, getConfig } from './database.js';
 import { MEDIA_SCHEME_PRIVILEGES, registerMediaProtocol } from './mediaProtocol.js';
-import { THEME_SETTING_KEY, themeBackground } from '../shared/themes.js';
+import { attachLockPolicy } from './lockPolicy.js';
+import {
+  APPEARANCE_SETTING_KEY,
+  SURFACE_COLORS,
+  SYMBOL_COLORS,
+  TITLEBAR_HEIGHT,
+  resolveAppearance,
+  resolveAppearanceMode,
+} from '../shared/themes.js';
 
 // Has to happen before the app is ready, so it sits at module scope.
 protocol.registerSchemesAsPrivileged([MEDIA_SCHEME_PRIVILEGES]);
@@ -19,16 +29,43 @@ let mainWindow: BrowserWindow | null = null;
 app.setName('Journal');
 app.setAppUserModelId('com.journal.app');
 
+/**
+ * The window opens on the lock screen, in the saved appearance. Resolving it
+ * here — rather than waiting for the renderer — is what keeps the first frame,
+ * and the caption buttons over it, from flashing the wrong colour.
+ */
+function initialChrome(): { color: string; symbolColor: string } {
+  const mode = resolveAppearanceMode(getConfig(APPEARANCE_SETTING_KEY));
+  // nativeTheme is left on 'system', so this is Windows' own light/dark choice —
+  // the same thing the renderer's prefers-color-scheme query sees.
+  const resolved = resolveAppearance(mode, nativeTheme.shouldUseDarkColors);
+  return { color: SURFACE_COLORS[resolved].lock, symbolColor: SYMBOL_COLORS[resolved] };
+}
+
+function sendLock(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('lock:lock');
+  }
+}
+
 function createWindow(): void {
+  const chrome = initialChrome();
+
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 800,
+    width: 1240,
+    height: 820,
+    minWidth: 860,
     minHeight: 600,
-    frame: true,
-    // The saved theme's --bg-primary, so the window opens in the colour the UI
-    // is about to paint instead of flashing another theme's background.
-    backgroundColor: themeBackground(getConfig(THEME_SETTING_KEY)),
+    // Like a Mac app: no Windows title strip. The page runs to the top edge and
+    // the system caption buttons float over its top-right corner, coloured to
+    // match whatever the page is showing (see window:set-chrome).
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: chrome.color,
+      symbolColor: chrome.symbolColor,
+      height: TITLEBAR_HEIGHT,
+    },
+    backgroundColor: chrome.color,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'index.cjs'),
       contextIsolation: true,
@@ -40,10 +77,18 @@ function createWindow(): void {
     title: 'Journal',
   });
 
-  // Show window when ready (avoids white flash)
-  mainWindow.once('ready-to-show', () => {
-    mainWindow?.show();
-  });
+  // Show the window once its first frame is painted, so it never flashes
+  // blank. 'ready-to-show' waits for a paint Chromium judges visually
+  // non-empty, a heuristic a sparse screen can fail — so once the page has
+  // loaded, show it shortly afterwards regardless.
+  let revealed = false;
+  const reveal = () => {
+    if (revealed || !mainWindow || mainWindow.isDestroyed()) return;
+    revealed = true;
+    mainWindow.show();
+  };
+  mainWindow.once('ready-to-show', reveal);
+  mainWindow.webContents.once('did-finish-load', () => setTimeout(reveal, 500));
 
   // Load renderer
   if (process.env.NODE_ENV === 'development' || process.argv.includes('--dev')) {
@@ -53,19 +98,8 @@ function createWindow(): void {
     mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   }
 
-  // ─── Lock on window blur (focus loss) ────────────────────
-  mainWindow.on('blur', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('lock:lock');
-    }
-  });
-
-  // ─── Lock on minimize ────────────────────────────────────
-  mainWindow.on('minimize', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('lock:lock');
-    }
-  });
+  // ─── Lock on focus loss / minimize (optionally delayed) ──
+  attachLockPolicy(mainWindow, sendLock);
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -83,7 +117,7 @@ app.whenReady().then(() => {
   // Register global shortcut: Alt+L to lock
   globalShortcut.register('Alt+L', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('lock:lock');
+      sendLock();
       // Bring window to front so user sees the lock screen
       mainWindow.show();
       mainWindow.focus();

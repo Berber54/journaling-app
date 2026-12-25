@@ -7,6 +7,9 @@ const electronAPI: ElectronAPI = {
   journalGetById: (id: string) => ipcRenderer.invoke('journal:get-by-id', id),
   journalCreate: (entry) => ipcRenderer.invoke('journal:create', entry),
   journalUpdate: (id, updates) => ipcRenderer.invoke('journal:update', id, updates),
+  // sendSync blocks the renderer until the main process has written the row —
+  // used only from `beforeunload`, where an async message could be lost.
+  journalUpdateSync: (id, updates) => ipcRenderer.sendSync('journal:update-sync', id, updates),
   journalDelete: (id) => ipcRenderer.invoke('journal:delete', id),
   onJournalsChanged: (callback) => {
     const handler = () => callback();
@@ -18,6 +21,7 @@ const electronAPI: ElectronAPI = {
   mediaAdd: (journalId: string, sourcePath: string) =>
     ipcRenderer.invoke('media:add', journalId, sourcePath),
   mediaList: (journalId: string) => ipcRenderer.invoke('media:list', journalId),
+  mediaListAll: () => ipcRenderer.invoke('media:list-all'),
   mediaDelete: (id: string) => ipcRenderer.invoke('media:delete', id),
   // The renderer can't read a path off a File any more (Electron removed
   // File.path), and shouldn't: this hands the main process the path so the bytes
@@ -44,6 +48,7 @@ const electronAPI: ElectronAPI = {
     ipcRenderer.on('lock:lock', handler);
     return () => ipcRenderer.removeListener('lock:lock', handler);
   },
+  lockHoldForDialog: () => ipcRenderer.invoke('lock:hold-for-dialog'),
 
   // ─── Biometric (Windows Hello) ─────────────────────────────
   biometricAvailable: () => ipcRenderer.invoke('biometric:available'),
@@ -64,6 +69,10 @@ const electronAPI: ElectronAPI = {
   authRegister: (serverUrl, username, password) =>
     ipcRenderer.invoke('auth:register', serverUrl, username, password),
   authIsConfigured: () => ipcRenderer.invoke('auth:is-configured'),
+
+  // ─── Window ────────────────────────────────────────────────
+  windowSetChrome: (chrome) => ipcRenderer.invoke('window:set-chrome', chrome),
+  appVersion: () => ipcRenderer.invoke('app:version'),
 };
 
 contextBridge.exposeInMainWorld('electronAPI', electronAPI);

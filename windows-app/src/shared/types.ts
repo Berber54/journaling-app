@@ -168,6 +168,15 @@ export interface MediaTransferProgress {
   total: number;
 }
 
+// ─── Window chrome ───────────────────────────────────────────
+/** What the renderer tells the main process about the window's own colours. */
+export interface WindowChrome {
+  /** Background behind the caption buttons — the surface currently on screen. */
+  color: string;
+  /** Glyph colour of the caption buttons. */
+  symbolColor: string;
+}
+
 // ─── IPC Channel Types ──────────────────────────────────────
 export interface ElectronAPI {
   // Journals
@@ -175,6 +184,12 @@ export interface ElectronAPI {
   journalGetById: (id: string) => Promise<JournalEntry | null>;
   journalCreate: (entry: { title: string; content: string; journal_date: string }) => Promise<JournalEntry>;
   journalUpdate: (id: string, updates: Partial<JournalEntry>) => Promise<JournalEntry>;
+  /**
+   * Blocking write, for the one moment an async one can't be trusted: the
+   * window unloading. It returns only after the row is on disk, so the words
+   * typed just before closing the window are never dropped.
+   */
+  journalUpdateSync: (id: string, updates: Partial<JournalEntry>) => { ok: boolean; error?: string };
   journalDelete: (id: string) => Promise<void>;
   // Fired (main→renderer) after a sync pulls entries down, so the list reloads.
   onJournalsChanged: (callback: () => void) => () => void;
@@ -183,6 +198,8 @@ export interface ElectronAPI {
   // video never has to cross the IPC bridge or become a base64 string.
   mediaAdd: (journalId: string, sourcePath: string) => Promise<JournalMedia>;
   mediaList: (journalId: string) => Promise<JournalMedia[]>;
+  /** Every live attachment across all entries — feeds the entry cards' photo collages. */
+  mediaListAll: () => Promise<JournalMedia[]>;
   mediaDelete: (id: string) => Promise<void>;
   /** Filesystem path behind a File from an <input type="file">. */
   mediaPathForFile: (file: File) => string;
@@ -199,6 +216,13 @@ export interface ElectronAPI {
   hasPin: () => Promise<boolean>;
   isLocked: () => Promise<boolean>;
   onLockTriggered: (callback: () => void) => () => void;
+  /**
+   * About to open one of the app's own dialogs (file picker, colour picker,
+   * save dialog). Those take focus from the window, which would otherwise read
+   * as "the user left" and lock the journal mid-task. The hold ends the next
+   * time the window regains focus.
+   */
+  lockHoldForDialog: () => Promise<void>;
 
   // Biometric unlock (Windows Hello — fingerprint / face / device PIN)
   biometricAvailable: () => Promise<boolean>;
@@ -218,6 +242,11 @@ export interface ElectronAPI {
   authLogin: (serverUrl: string, username: string, password: string) => Promise<AuthResponse>;
   authRegister: (serverUrl: string, username: string, password: string) => Promise<AuthResponse>;
   authIsConfigured: () => Promise<boolean>;
+
+  // Window
+  /** Recolour the caption buttons and native theme to match what's on screen. */
+  windowSetChrome: (chrome: WindowChrome) => Promise<void>;
+  appVersion: () => Promise<string>;
 }
 
 declare global {

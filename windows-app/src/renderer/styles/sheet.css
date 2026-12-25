@@ -1,0 +1,259 @@
+/* ─── Modal sheets (Settings, Export) ───────────────────────── */
+.sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--titlebar-height) + 4px) 24px 24px;
+  background: var(--scrim);
+  animation: fadeIn 0.16s var(--ease);
+}
+
+.sheet {
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--page);
+  border-radius: 24px;
+  box-shadow: var(--elevated-shadow);
+  overflow: hidden;
+  animation: sheetIn 0.24s var(--spring);
+}
+
+:root[data-theme='dark'] .sheet {
+  background: #19171d;
+  border: 0.5px solid var(--elevated-border);
+}
+
+.sheet-header {
+  flex: none;
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  padding: 14px 14px 6px;
+}
+
+.sheet-title {
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.sheet-close {
+  width: 34px;
+  height: 34px;
+}
+
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 22px 22px;
+}
+
+.sheet-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 22px 18px;
+  border-top: 0.5px solid var(--separator);
+}
+
+/* ─── Grouped form sections (inset grouped list) ────────────── */
+.form-section {
+  margin-top: 22px;
+}
+
+.form-section:first-child {
+  margin-top: 6px;
+}
+
+.form-section-title {
+  padding: 0 14px 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label-secondary);
+}
+
+.form-group {
+  background: var(--card);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 0 0 0.5px var(--card-border);
+}
+
+.form-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 48px;
+  padding: 8px 14px;
+  font-size: 14.5px;
+}
+
+.form-row + .form-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 0;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.form-row-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.form-row-label small {
+  font-size: 12.5px;
+  color: var(--label-secondary);
+  line-height: 1.35;
+}
+
+.form-row-value {
+  flex: none;
+  color: var(--label-secondary);
+  font-size: 14px;
+  text-align: right;
+}
+
+.form-row-input {
+  flex: 1.4;
+  min-width: 0;
+  height: 32px;
+  border: none;
+  outline: none;
+  background: transparent;
+  text-align: right;
+  font-size: 14.5px;
+  color: var(--label);
+}
+
+.form-row-input::placeholder {
+  color: var(--label-tertiary);
+}
+
+.form-row-button {
+  width: 100%;
+  justify-content: flex-start;
+  color: var(--accent-text);
+  text-align: left;
+}
+
+.form-row-button:hover {
+  background: var(--fill);
+}
+
+.form-row-button.is-destructive {
+  color: var(--danger);
+}
+
+.form-row-button:disabled {
+  color: var(--label-tertiary);
+  background: none;
+}
+
+.form-row select.form-select {
+  height: 30px;
+  padding: 0 28px 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: var(--fill)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right 10px center;
+  appearance: none;
+  font-size: 13.5px;
+  color: var(--label);
+  outline: none;
+}
+
+.form-row select.form-select:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.form-footnote {
+  padding: 7px 14px 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--label-secondary);
+}
+
+.form-footnote.is-error {
+  color: var(--danger);
+}
+
+.form-footnote.is-success {
+  color: var(--success);
+}
+
+.form-actions {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px 4px;
+}
+
+/* ─── Alerts ────────────────────────────────────────────────── */
+.alert-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--scrim);
+  animation: fadeIn 0.14s var(--ease);
+}
+
+.alert {
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 20px 18px;
+  background: var(--elevated);
+  border-radius: 22px;
+  box-shadow: var(--elevated-shadow);
+  text-align: center;
+  animation: popIn 0.18s var(--spring);
+}
+
+.alert-icon {
+  margin-bottom: 12px;
+}
+
+.alert-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.alert-message {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--label-secondary);
+}
+
+.alert-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  margin-top: 18px;
+}
+
+.alert-actions .btn {
+  width: 100%;
+}

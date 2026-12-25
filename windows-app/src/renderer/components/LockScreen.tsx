@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { AppIconTile, ArrowRight, FaceId, LockFill } from './Icons';
 import '../styles/lock.css';
 
 interface LockScreenProps {
@@ -12,21 +13,6 @@ interface LockScreenProps {
 // Any character on the keyboard is allowed — letters, numbers, and symbols.
 const MIN_LENGTH = 6;
 
-function LockMark() {
-  return (
-    <svg width="42" height="42" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M7 10 V7 a5 5 0 0 1 10 0 V10"
-        fill="none"
-        stroke="var(--accent-primary)"
-        strokeWidth="2.2"
-      />
-      <rect x="4.5" y="10" width="15" height="11" fill="var(--accent-primary)" />
-      <rect x="11" y="14" width="2" height="4" fill="#0e0e12" />
-    </svg>
-  );
-}
-
 export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, onBiometric }: LockScreenProps) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -39,9 +25,22 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
 
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  const focusInput = useCallback(() => {
+    setTimeout(() => inputRef.current?.focus(), 60);
+  }, []);
+
   const triggerShake = useCallback(() => {
     setShaking(true);
-    setTimeout(() => setShaking(false), 500);
+    setTimeout(() => setShaking(false), 450);
+  }, []);
+
+  // Windows Hello is never prompted on its own — only when asked for.
+  useEffect(() => {
+    inputRef.current?.focus();
+    // Coming back to the window lands in the password field.
+    const onFocus = () => inputRef.current?.focus();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
 
   const handleBiometric = useCallback(async () => {
@@ -51,26 +50,20 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
     try {
       const ok = await onBiometric();
       if (!ok) {
-        setError('Fingerprint was cancelled. Enter your password or try again.');
-        setTimeout(() => inputRef.current?.focus(), 100);
+        setError('Windows Hello was cancelled. Enter your password or try again.');
+        focusInput();
       }
     } finally {
       setBioBusy(false);
     }
-  }, [bioBusy, onBiometric]);
-
-  // Focus the field on mount. The fingerprint sensor is NOT auto-prompted —
-  // the user must press the "Use fingerprint" button to activate it.
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+  }, [bioBusy, onBiometric, focusInput]);
 
   const resetCreate = useCallback(() => {
     setPassword('');
     setConfirm('');
     setIsConfirming(false);
-    setTimeout(() => inputRef.current?.focus(), 100);
-  }, []);
+    focusInput();
+  }, [focusInput]);
 
   const handleSubmit = useCallback(async () => {
     if (loading) return;
@@ -85,7 +78,7 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
         setError('Incorrect password. Try again.');
         triggerShake();
         setPassword('');
-        setTimeout(() => inputRef.current?.focus(), 100);
+        focusInput();
       }
       return;
     }
@@ -93,19 +86,19 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
     // ─── Create password ───
     if (!isConfirming) {
       if (password.length < MIN_LENGTH) {
-        setError(`Password must be at least ${MIN_LENGTH} characters.`);
+        setError(`Use at least ${MIN_LENGTH} characters.`);
         triggerShake();
         return;
       }
       setError('');
       setIsConfirming(true);
-      setTimeout(() => inputRef.current?.focus(), 100);
+      focusInput();
       return;
     }
 
     // Confirm step
     if (confirm !== password) {
-      setError('Passwords do not match. Start over.');
+      setError('Those passwords didn’t match. Start again.');
       triggerShake();
       resetCreate();
       return;
@@ -113,7 +106,7 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
     setLoading(true);
     await onSetPin(password);
     setLoading(false);
-  }, [loading, hasPin, password, confirm, isConfirming, onUnlock, onSetPin, triggerShake, resetCreate]);
+  }, [loading, hasPin, password, confirm, isConfirming, onUnlock, onSetPin, triggerShake, resetCreate, focusInput]);
 
   const currentValue = hasPin ? password : isConfirming ? confirm : password;
   const setCurrentValue = (v: string) => {
@@ -125,31 +118,40 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
   const submitDisabled =
     loading ||
     (hasPin && password.length === 0) ||
-    (!hasPin && !isConfirming && password.length < MIN_LENGTH) ||
+    (!hasPin && !isConfirming && password.length === 0) ||
     (!hasPin && isConfirming && confirm.length === 0);
 
-  const buttonLabel = loading
-    ? 'Please wait…'
-    : hasPin
-    ? 'Unlock'
-    : isConfirming
-    ? 'Create Password'
-    : 'Continue';
-
+  const title = hasPin ? 'Journal Is Locked' : isConfirming ? 'Confirm Your Password' : 'Set Up Journal Lock';
   const subtitle = hasPin
-    ? 'Enter your password to unlock'
+    ? 'Enter your password to unlock.'
     : isConfirming
-    ? 'Re-enter your password to confirm'
-    : `Create a password (min ${MIN_LENGTH} characters — letters, numbers & symbols)`;
+      ? 'Enter the same password again.'
+      : `Choose a password to keep your journal private. Use at least ${MIN_LENGTH} characters — letters, numbers and symbols all work.`;
 
   return (
-    <div className="lock-overlay">
-      <div className="lock-card">
-        <div className="lock-logo"><LockMark /></div>
-        <h1 className="lock-title">{hasPin ? 'Welcome Back' : 'Set Up Your Password'}</h1>
+    <div className="lock-screen" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="lock-titlebar titlebar-drag" />
+
+      <div className="lock-content">
+        <AppIconTile size={88} className="lock-icon" />
+        <h1 className="lock-title">{title}</h1>
         <p className="lock-subtitle">{subtitle}</p>
 
-        <div className={`lock-field ${shaking ? 'animate-shake' : ''} ${error ? 'error' : ''}`}>
+        {!hasPin && (
+          <div className="lock-steps" aria-hidden="true">
+            <span className={!isConfirming ? 'is-current' : 'is-done'} />
+            <span className={isConfirming ? 'is-current' : ''} />
+          </div>
+        )}
+
+        <form
+          className={`lock-field ${shaking ? 'animate-shake' : ''} ${error ? 'is-error' : ''}`}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSubmit();
+          }}
+        >
+          <LockFill size={15} className="lock-field-icon" />
           <input
             ref={inputRef}
             type={show ? 'text' : 'password'}
@@ -157,42 +159,41 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
             value={currentValue}
             placeholder={hasPin ? 'Password' : isConfirming ? 'Confirm password' : 'New password'}
             onChange={(e) => setCurrentValue(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') handleSubmit(); }}
             disabled={loading}
             autoComplete="off"
             spellCheck={false}
+            aria-label={hasPin ? 'Password' : isConfirming ? 'Confirm password' : 'New password'}
+            aria-invalid={!!error}
           />
           <button
             type="button"
-            className="lock-show-toggle"
+            className="lock-reveal"
             onClick={() => setShow((s) => !s)}
             tabIndex={-1}
             aria-label={show ? 'Hide password' : 'Show password'}
           >
-            {show ? 'HIDE' : 'SHOW'}
+            {show ? 'Hide' : 'Show'}
           </button>
-        </div>
+          <button type="submit" className="lock-submit" disabled={submitDisabled} aria-label={hasPin ? 'Unlock' : 'Continue'}>
+            {loading ? <span className="lock-spinner" /> : <ArrowRight size={17} strokeWidth={2.5} />}
+          </button>
+        </form>
 
-        <div className="lock-error">{error}</div>
-
-        <button className="btn btn-primary lock-btn" onClick={handleSubmit} disabled={submitDisabled}>
-          {buttonLabel}
-        </button>
+        <p className="lock-error" role="alert">{error}</p>
 
         {hasPin && bioAvailable && (
-          <>
-            <div className="lock-divider"><span>or</span></div>
-            <button
-              type="button"
-              className="btn btn-secondary lock-bio-btn"
-              onClick={handleBiometric}
-              disabled={bioBusy}
-            >
-              {bioBusy ? 'Waiting for fingerprint…' : 'Use fingerprint'}
-            </button>
-          </>
+          <button type="button" className="lock-bio" onClick={handleBiometric} disabled={bioBusy}>
+            <FaceId size={19} />
+            {bioBusy ? 'Waiting for Windows Hello…' : 'Unlock with Windows Hello'}
+          </button>
         )}
       </div>
+
+      <p className="lock-footnote">
+        {hasPin
+          ? 'Journal locks when you leave the window. Press Alt+L to lock it yourself.'
+          : 'Your password stays on this PC — it’s never sent anywhere.'}
+      </p>
     </div>
   );
 }

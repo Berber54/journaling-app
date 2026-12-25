@@ -1,95 +1,57 @@
 /**
- * Theme catalogue — the single source of truth for the app's colour schemes.
+ * Appearance — Light, Dark, or Automatic (follow Windows).
  *
- * Lives in `shared/` because both processes need it: the renderer builds the
- * picker from it and stamps `data-theme` on <html> (the CSS variables for each
- * id live in `renderer/styles/global.css`), while the main process needs the
- * window's `backgroundColor` before any renderer code runs, so the window that
- * appears is already the right colour instead of flashing the default.
+ * Apple's Journal offers exactly these three and no colour themes, so neither
+ * does this app. The file lives in `shared/` because both processes need it:
+ * the renderer stamps the resolved mode on <html> as `data-theme` (the palettes
+ * are in `renderer/styles/global.css`), while the main process has to paint the
+ * window, and the caption buttons that sit over the page, before any renderer
+ * code has run — otherwise the window flashes the wrong colour at launch.
+ *
+ * The surface colours below are duplicated as CSS variables in global.css
+ * (`--page`, `--editor`, `--lock-bg`). Change them in both places.
  */
 
-export type ThemeId = 'midnight' | 'black' | 'graphite' | 'evergreen' | 'plum' | 'ember';
+export type AppearanceMode = 'system' | 'light' | 'dark';
+export type ResolvedAppearance = 'light' | 'dark';
 
-export interface ThemeMeta {
-  id: ThemeId;
-  label: string;
-  /** One line for the picker. */
-  description: string;
-  /** --bg-primary. Also what the main process paints the empty window with. */
-  background: string;
-  /** --bg-secondary — the sidebar. Used for the picker swatch. */
-  surface: string;
-  /** --accent-primary. Used for the picker swatch. */
-  accent: string;
-}
+/** app_config key holding the chosen mode (local to this device, not synced). */
+export const APPEARANCE_SETTING_KEY = 'appearance';
+export const DEFAULT_APPEARANCE: AppearanceMode = 'system';
 
-export const THEMES: ThemeMeta[] = [
-  {
-    id: 'midnight',
-    label: 'Midnight',
-    description: 'Deep navy — the original',
-    background: '#060a15',
-    surface: '#0a1120',
-    accent: '#3f6fd6',
-  },
-  {
-    id: 'black',
-    label: 'Pure Black',
-    description: 'True #000 — no tint at all',
-    background: '#000000',
-    surface: '#000000',
-    accent: '#5c5c5c',
-  },
-  {
-    id: 'graphite',
-    label: 'Graphite',
-    description: 'Neutral charcoal with teal',
-    background: '#101011',
-    surface: '#17171a',
-    accent: '#2f8f7d',
-  },
-  {
-    id: 'evergreen',
-    label: 'Evergreen',
-    description: 'Forest green, low glare',
-    background: '#060f0b',
-    surface: '#0a1712',
-    accent: '#2f9e63',
-  },
-  {
-    id: 'plum',
-    label: 'Plum',
-    description: 'Dark violet with purple accents',
-    background: '#0b0714',
-    surface: '#120c1f',
-    accent: '#8b5cf6',
-  },
-  {
-    id: 'ember',
-    label: 'Ember',
-    description: 'Warm sepia and burnt orange',
-    background: '#100a06',
-    surface: '#18110b',
-    accent: '#c2603a',
-  },
+export const APPEARANCE_OPTIONS: { id: AppearanceMode; label: string }[] = [
+  { id: 'system', label: 'Automatic' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
 ];
 
-export const DEFAULT_THEME_ID: ThemeId = 'midnight';
+/** What is showing under the window's minimise / maximise / close buttons. */
+export type ChromeSurface = 'page' | 'editor' | 'lock';
 
-/** Settings key the chosen theme is stored under (app_config, local only). */
-export const THEME_SETTING_KEY = 'theme';
+export const SURFACE_COLORS: Record<ResolvedAppearance, Record<ChromeSurface, string>> = {
+  light: { page: '#f7f3f4', editor: '#ffffff', lock: '#f4eff2' },
+  dark: { page: '#0f0e12', editor: '#0f0e12', lock: '#0f0e12' },
+};
 
-export function isThemeId(value: unknown): value is ThemeId {
-  return typeof value === 'string' && THEMES.some((t) => t.id === value);
+/** Glyph colour for the caption buttons on each appearance. */
+export const SYMBOL_COLORS: Record<ResolvedAppearance, string> = {
+  light: '#1d1d1f',
+  dark: '#f5f5f7',
+};
+
+/** Height of the title-bar strip, in CSS px. Matches `--titlebar-height`. */
+export const TITLEBAR_HEIGHT = 52;
+
+export function isAppearanceMode(value: unknown): value is AppearanceMode {
+  return value === 'system' || value === 'light' || value === 'dark';
 }
 
-/** Falls back to the default for an unknown/missing id, so a hand-edited
- *  setting can never leave the app without a palette. */
-export function resolveTheme(value: unknown): ThemeMeta {
-  const id = isThemeId(value) ? value : DEFAULT_THEME_ID;
-  return THEMES.find((t) => t.id === id)!;
+/** Unknown or missing values (including the retired colour-theme ids) mean Automatic. */
+export function resolveAppearanceMode(value: unknown): AppearanceMode {
+  return isAppearanceMode(value) ? value : DEFAULT_APPEARANCE;
 }
 
-export function themeBackground(value: unknown): string {
-  return resolveTheme(value).background;
+export function resolveAppearance(mode: AppearanceMode, systemDark: boolean): ResolvedAppearance {
+  if (mode === 'system') return systemDark ? 'dark' : 'light';
+  return mode;
 }

@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow } from 'electron';
+import { app, ipcMain, BrowserWindow } from 'electron';
 import bcrypt from 'bcrypt';
 import {
   getAllJournals,
@@ -11,13 +11,18 @@ import {
   getAllConfig,
   addMedia,
   getMedia,
+  getAllMedia,
   deleteMedia,
 } from './database.js';
 import { importFile } from './mediaStore.js';
 import { sync, login, register, getSyncStatus, onStatusChange, onJournalsChanged } from './syncService.js';
 import { checkBiometricAvailability, verifyBiometric } from './biometric.js';
 import { exportJournals, revealExport } from './exportService.js';
-import type { ExportOptions } from '../shared/types.js';
+import type { ExportOptions, WindowChrome } from '../shared/types.js';
+import { TITLEBAR_HEIGHT } from '../shared/themes.js';
+import { holdLockForDialog } from './lockPolicy.js';
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 const BCRYPT_ROUNDS = 12;
 
@@ -55,6 +60,20 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     return updated;
   });
 
+  // The blocking twin of journal:update, sent only while the window unloads.
+  // better-sqlite3 is synchronous, so by the time returnValue is set the row is
+  // on disk and the closing renderer can be torn down without losing anything.
+  ipcMain.on('journal:update-sync', (event, id: string, updates: any) => {
+    try {
+      updateJournal(id, updates);
+      debouncedSync();
+      event.returnValue = { ok: true };
+    } catch (err: any) {
+      console.error('[ipc] Synchronous save failed:', err);
+      event.returnValue = { ok: false, error: String(err?.message ?? err) };
+    }
+  });
+
   ipcMain.handle('journal:delete', (_event, id: string) => {
     deleteJournal(id);
     debouncedSync();
@@ -74,6 +93,10 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
 
   ipcMain.handle('media:list', (_event, journalId: string) => {
     return getMedia(journalId);
+  });
+
+  ipcMain.handle('media:list-all', () => {
+    return getAllMedia();
   });
 
   ipcMain.handle('media:delete', (_event, id: string) => {
@@ -136,6 +159,10 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     return true;
   });
 
+  ipcMain.handle('lock:hold-for-dialog', () => {
+    holdLockForDialog();
+  });
+
   // ─── Biometric Handlers (Windows Hello) ────────────────────
 
   ipcMain.handle('biometric:available', () => {
@@ -159,6 +186,9 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   // Writing files needs a save/folder dialog, which belongs to the window, and
   // reads the local database directly — so it all lives in the main process.
   ipcMain.handle('export:run', async (_event, options: ExportOptions) => {
+    // The save/folder dialog takes focus from the window; that isn't the user
+    // walking away, so it mustn't lock the journal behind the dialog.
+    holdLockForDialog();
     return exportJournals(mainWindow, options);
   });
 
@@ -195,6 +225,25 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     const serverUrl = getConfig('server_url');
     return !!(token && serverUrl);
   });
+
+  // ─── Window chrome ─────────────────────────────────────────
+
+  // The caption buttons are drawn by the main process on top of the page, so
+  // the renderer reports what it is showing (list, editor, lock screen) and
+  // the buttons are recoloured to sit on it seamlessly.
+  ipcMain.handle('window:set-chrome', (_event, chrome: WindowChrome) => {
+    if (!chrome || !HEX_COLOR.test(chrome.color) || !HEX_COLOR.test(chrome.symbolColor)) return;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setTitleBarOverlay({
+        color: chrome.color,
+        symbolColor: chrome.symbolColor,
+        height: TITLEBAR_HEIGHT,
+      });
+      mainWindow.setBackgroundColor(chrome.color);
+    }
+  });
+
+  ipcMain.handle('app:version', () => app.getVersion());
 
   // ─── Periodic Sync (every 5 minutes) ──────────────────────
 

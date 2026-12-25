@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import type { JournalEntry, ExportFormat, ExportLayout, ExportResult } from '../../shared/types';
+import { Sheet } from './Sheet';
+import { Check } from './Icons';
+import { digestEntry } from '../lib/entryDigest';
 import '../styles/export.css';
 
 interface ExportPanelProps {
@@ -17,7 +20,7 @@ const FORMATS: { id: ExportFormat; label: string; hint: string }[] = [
   },
   {
     id: 'text',
-    label: 'Plain text (.txt)',
+    label: 'Plain Text (.txt)',
     hint: 'No markup at all — just the words, with a title and date above each entry.',
   },
   {
@@ -28,7 +31,7 @@ const FORMATS: { id: ExportFormat; label: string; hint: string }[] = [
 ];
 
 const LAYOUTS: { id: ExportLayout; label: string }[] = [
-  { id: 'single', label: 'One file with every entry' },
+  { id: 'single', label: 'One file' },
   { id: 'per-entry', label: 'One file per entry' },
 ];
 
@@ -121,153 +124,146 @@ export default function ExportPanel({ entries, initialSelection, onClose }: Expo
 
   const formatHint = FORMATS.find((f) => f.id === format)?.hint ?? '';
 
+  const footer = (
+    <>
+      <span className="export-count">
+        {selected.size} of {visible.length} selected
+      </span>
+      <button type="button" className="btn btn-secondary" onClick={onClose}>
+        {result ? 'Done' : 'Cancel'}
+      </button>
+      <button type="button" className="btn btn-primary" onClick={run} disabled={busy || selected.size === 0}>
+        {busy ? 'Exporting…' : `Export ${selected.size} ${selected.size === 1 ? 'Entry' : 'Entries'}`}
+      </button>
+    </>
+  );
+
   return (
-    <div className="export-overlay" onClick={onClose}>
-      <div className="export-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="export-header">
-          <div className="export-header-titles">
-            <span className="export-title">Export journals</span>
-            <span className="export-subtitle">
-              Write entries out as files you can read anywhere or hand to an AI tool of your
-              choosing. Nothing leaves this device.
+    <Sheet title="Export Entries" onClose={onClose} width={620} footer={footer} className="export-sheet">
+      <p className="export-intro">
+        Write entries out as files you can read anywhere, or hand to an AI tool of your choosing. Nothing leaves this PC.
+      </p>
+
+      {result && (
+        <div className="export-done" role="status">
+          <strong>
+            Exported {result.entryCount} {result.entryCount === 1 ? 'entry' : 'entries'} to {result.fileCount}{' '}
+            {result.fileCount === 1 ? 'file' : 'files'}.
+          </strong>
+          <span className="export-done-path">{result.path}</span>
+          {result.missingMediaCount > 0 && (
+            <span className="export-done-warn">
+              {result.missingMediaCount} {result.missingMediaCount === 1 ? 'attachment hasn’t' : 'attachments haven’t'} synced to
+              this PC yet and couldn’t be included.
             </span>
-          </div>
-          <button className="export-close" onClick={onClose} aria-label="Close">
-            ×
+          )}
+          <button type="button" className="btn btn-plain" onClick={() => window.electronAPI.exportReveal(result.path)}>
+            Show in Folder
           </button>
         </div>
+      )}
+      {error && <div className="export-error" role="alert">{error}</div>}
 
-        <div className="export-selectbar">
-          <span className="export-count">
-            {selected.size} of {visible.length} selected
-          </span>
-          <div className="export-selectbar-actions">
-            <button
-              className="export-linkbtn"
-              onClick={() => { setResult(null); setSelected(new Set(visible.map((e) => e.id))); }}
-              disabled={selected.size === visible.length}
-            >
-              Select all
-            </button>
-            <button
-              className="export-linkbtn"
-              onClick={() => { setResult(null); setSelected(new Set()); }}
-              disabled={selected.size === 0}
-            >
-              Clear
-            </button>
-          </div>
-        </div>
-
-        <div className="export-entries">
-          {[...grouped.entries()].map(([month, monthEntries]) => (
-            <div key={month}>
-              <div className="export-month-label">{month}</div>
-              {monthEntries.map((entry) => (
-                <button
-                  key={entry.id}
-                  className={`export-entry ${selected.has(entry.id) ? 'selected' : ''}`}
-                  onClick={() => toggle(entry.id)}
-                  aria-pressed={selected.has(entry.id)}
-                >
-                  <span className="export-check" aria-hidden="true">✓</span>
-                  <span className="export-entry-title">{entry.title || 'Untitled'}</span>
-                  <span className="export-entry-date">{shortDate(entry.journal_date)}</span>
-                </button>
-              ))}
-            </div>
-          ))}
-
-          {visible.length === 0 && <div className="export-empty">No entries to export yet</div>}
-        </div>
-
-        <div className="export-options">
-          <label className="export-field">
-            Format
+      <section className="form-section">
+        <h3 className="form-section-title">Options</h3>
+        <div className="form-group">
+          <div className="form-row">
+            <span className="form-row-label">Format</span>
             <select
-              className="export-select"
+              className="form-select"
               value={format}
               onChange={(e) => { setResult(null); setFormat(e.target.value as ExportFormat); }}
+              aria-label="Format"
             >
               {FORMATS.map((f) => (
                 <option key={f.id} value={f.id}>{f.label}</option>
               ))}
             </select>
-          </label>
-
-          <label className="export-field">
-            Layout
+          </div>
+          <div className="form-row">
+            <span className="form-row-label">Files</span>
             <select
-              className="export-select"
+              className="form-select"
               value={layout}
               onChange={(e) => { setResult(null); setLayout(e.target.value as ExportLayout); }}
+              aria-label="Files"
             >
               {LAYOUTS.map((l) => (
                 <option key={l.id} value={l.id}>{l.label}</option>
               ))}
             </select>
-          </label>
-
-          <button
-            type="button"
-            className="export-field"
-            onClick={() => { setResult(null); setIncludeMedia((v) => !v); }}
-            style={{
-              background: 'none', border: 'none', padding: 0, width: '100%',
-              cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit',
-            }}
-          >
-            <span>Include photos and videos</span>
-            <span className={`toggle ${includeMedia ? 'on' : ''}`} aria-hidden="true">
-              <span className="toggle-knob" />
+          </div>
+          <div className="form-row">
+            <span className="form-row-label">
+              Include Photos and Videos
+              <small>{includeMedia ? 'Copied into a media folder beside the text' : 'Each becomes a short placeholder in the text'}</small>
             </span>
-          </button>
-
-          <p className="export-hint">{formatHint}</p>
-          <p className="export-hint">
-            {includeMedia
-              ? 'Attachments are copied into a media/ folder beside the text, so the export is a folder rather than a single file.'
-              : 'Attachments are left out — each one becomes a short placeholder in the text.'}
-          </p>
-        </div>
-
-        {error && <div className="export-error">{error}</div>}
-
-        {result && (
-          <div className="export-done">
-            <span>
-              Exported {result.entryCount} {result.entryCount === 1 ? 'entry' : 'entries'} to{' '}
-              {result.fileCount} {result.fileCount === 1 ? 'file' : 'files'}.
-            </span>
-            <span className="export-done-path">{result.path}</span>
-            {result.missingMediaCount > 0 && (
-              <span className="export-done-warn">
-                {result.missingMediaCount}{' '}
-                {result.missingMediaCount === 1 ? 'attachment has' : 'attachments have'} not synced
-                to this device yet and could not be included.
-              </span>
-            )}
             <button
-              className="export-linkbtn"
-              onClick={() => window.electronAPI.exportReveal(result.path)}
+              type="button"
+              role="switch"
+              aria-checked={includeMedia}
+              aria-label="Include photos and videos"
+              className={`switch ${includeMedia ? 'is-on' : ''}`}
+              onClick={() => { setResult(null); setIncludeMedia((v) => !v); }}
+            />
+          </div>
+        </div>
+        <p className="form-footnote">{formatHint}</p>
+      </section>
+
+      <section className="form-section">
+        <div className="export-select-head">
+          <h3 className="form-section-title">Entries</h3>
+          <div className="export-select-actions">
+            <button
+              type="button"
+              className="btn btn-plain"
+              onClick={() => { setResult(null); setSelected(new Set(visible.map((e) => e.id))); }}
+              disabled={selected.size === visible.length}
             >
-              Show in folder
+              Select All
+            </button>
+            <button
+              type="button"
+              className="btn btn-plain"
+              onClick={() => { setResult(null); setSelected(new Set()); }}
+              disabled={selected.size === 0}
+            >
+              Deselect All
             </button>
           </div>
-        )}
-
-        <div className="export-footer">
-          <button
-            className="btn btn-primary export-run"
-            onClick={run}
-            disabled={busy || selected.size === 0}
-          >
-            {busy
-              ? 'Exporting…'
-              : `Export ${selected.size} ${selected.size === 1 ? 'entry' : 'entries'}`}
-          </button>
         </div>
-      </div>
-    </div>
+
+        {visible.length === 0 && <div className="export-empty">No entries to export yet.</div>}
+
+        {[...grouped.entries()].map(([month, monthEntries]) => (
+          <div key={month} className="export-month">
+            <div className="export-month-label">{month}</div>
+            <div className="form-group">
+              {monthEntries.map((entry) => {
+                const on = selected.has(entry.id);
+                const label = entry.title || digestEntry(entry).text.split('\n')[0] || 'Untitled';
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className={`form-row export-entry ${on ? 'is-selected' : ''}`}
+                    onClick={() => toggle(entry.id)}
+                    role="checkbox"
+                    aria-checked={on}
+                  >
+                    <span className="export-check" aria-hidden="true">
+                      {on && <Check size={13} strokeWidth={3} />}
+                    </span>
+                    <span className="export-entry-title">{label}</span>
+                    <span className="export-entry-date">{shortDate(entry.journal_date)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </section>
+    </Sheet>
   );
 }

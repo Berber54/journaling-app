@@ -295,6 +295,14 @@ export function getMedia(journalId: string): JournalMedia[] {
   return rows.map(rowToJournalMedia);
 }
 
+/** Every live attachment, for the photo collages on the entry cards. Read-only. */
+export function getAllMedia(): JournalMedia[] {
+  const rows = db.prepare(
+    'SELECT * FROM journal_media WHERE deleted = 0 ORDER BY created_at ASC'
+  ).all() as MediaRow[];
+  return rows.map(rowToJournalMedia);
+}
+
 /**
  * Soft delete: keep a tombstone so the removal reaches every device, and drop
  * the local bytes straight away — the user asked for the file to be gone.
