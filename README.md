@@ -78,24 +78,19 @@ custom_journal/
 │   └── scripts/
 │       ├── install.sh       # RPi installation script
 │       └── journal_server.service  # systemd service
-├── windows-app/             ← Windows Electron app
-│   ├── src/main/            # Main process (Alt+L, lock policy, IPC, export, photo locations)
-│   ├── src/renderer/        # React UI (components, hooks, styles) — the same in all three apps
+├── desktop-app/             ← The desktop app: one codebase for Windows, macOS and Linux
+│   ├── src/main/            # Main process: window, database, sync, lock, export, IPC
+│   │   ├── index.ts         # The window and the app's lifecycle (the per-platform differences live here)
+│   │   ├── biometric.ts     # Windows Hello, Touch ID, or none on Linux
+│   │   └── tray.ts          # Linux system tray
+│   ├── src/renderer/        # React UI (components, hooks, styles)
 │   │   ├── assets/geo/      # Offline map: Natural Earth outlines + GeoNames towns
 │   │   └── lib/platform.ts  # The few words and shortcuts that differ per OS ("this PC", Ctrl vs Cmd)
 │   ├── src/preload/         # Secure IPC bridge
-│   └── src/shared/themes.ts # Appearance modes + window colours (used by main *and* renderer)
-├── mac-app/                 ← macOS Electron app
-│   ├── src/main/            # Main process (Cmd+L, dock badge, hiddenInset, Touch ID)
-│   ├── src/renderer/        # React UI (identical to the Windows renderer)
-│   └── entitlements.*.plist # macOS code signing
-├── linux-app/               ← Linux Electron app (built and packaged on Arch)
-│   ├── src/main/            # Main process (Alt+L, system tray, single-instance lock)
-│   ├── src/renderer/        # React UI (identical to the Windows renderer)
-│   ├── src/preload/         # Secure IPC bridge
-│   ├── build/icons/         # PNG icon set — the tray reads these at runtime
-│   ├── electron-builder.yml # pacman / AppImage / deb config
-│   └── journal.desktop      # Freedesktop entry (manual / run-from-source installs)
+│   ├── src/shared/          # Types and window colours used by both the main process and the UI
+│   ├── build/               # Icons (Windows .ico, Mac .icns, Linux PNGs), Mac entitlements, DMG background,
+│   │                        #   journal.desktop (Freedesktop entry for run-from-source installs)
+│   └── electron-builder.yml # Installer settings for all three platforms
 └── iphone-app/              ← Planned (React Native / Swift)
     └── README.md
 ```
@@ -141,7 +136,7 @@ sudo systemctl restart journal_server
 
 # Verify
 curl http://localhost:3377/api/health
-# → {"status":"ok","version":"1.1.0","uptime":...}
+# → {"status":"ok","version":"1.1.1","uptime":...}
 ```
 
 #### Updating the server
@@ -162,10 +157,10 @@ Update the server before or along with the apps. Until it's updated, the apps ke
 
 ### 2. Build a Desktop App
 
-Each platform app follows the same pattern:
+One app builds for all three platforms. Build each installer on its own platform:
 
 ```bash
-cd windows-app   # or mac-app, or linux-app
+cd desktop-app
 
 npm install
 npx @electron/rebuild   # Rebuild native modules for Electron
@@ -173,9 +168,13 @@ npx @electron/rebuild   # Rebuild native modules for Electron
 # Development
 npm run dev              # Starts Vite + Electron in dev mode
 
-# Production build
-npm run package          # Creates installer in dist-electron/
+# Installers (written to dist-electron/)
+npm run package:win      # Windows: Journal-Setup-<version>.exe
+npm run package:mac      # macOS:   a DMG, named "Custom Journal"
+npm run package:linux    # Linux:   .pacman, AppImage and .deb
 ```
+
+On a Mac the app is called **Custom Journal**, and its data stays in `~/Library/Application Support/custom-journal-mac/`, where earlier Mac versions kept it.
 
 #### Arch Linux
 
@@ -202,10 +201,10 @@ sudo pacman -S --needed fuse2
 Then build:
 
 ```bash
-cd linux-app
+cd desktop-app
 npm install
 npx @electron/rebuild   # REQUIRED — see the note below
-npm run package
+npm run package:linux
 ```
 
 `npx @electron/rebuild` is a genuine prerequisite here, not a formality.
@@ -248,13 +247,13 @@ it never needs rebuilding.
 > Expect it to sit on `better-sqlite3` for several minutes — it compiles the full
 > SQLite amalgamation. Confirm with the `nm -D` check above.
 
-`npm run package` writes three artifacts to `dist-electron/`:
+`npm run package:linux` writes three artifacts to `dist-electron/`:
 
 | Artifact | Install |
 |---|---|
-| `Journal-1.2.0-linux-x64.pacman` | `sudo pacman -U dist-electron/Journal-1.2.0-linux-x64.pacman` |
-| `Journal-1.2.0-linux-x86_64.AppImage` | `chmod +x` and run — no install, needs `fuse2` |
-| `Journal-1.2.0-linux-amd64.deb` | `sudo dpkg -i …` on a Debian/Ubuntu box |
+| `Journal-1.2.1-linux-x64.pacman` | `sudo pacman -U dist-electron/Journal-1.2.1-linux-x64.pacman` |
+| `Journal-1.2.1-linux-x86_64.AppImage` | `chmod +x` and run — no install, needs `fuse2` |
+| `Journal-1.2.1-linux-amd64.deb` | `sudo dpkg -i …` on a Debian/Ubuntu box |
 
 The pacman package is named `journal` (not `custom-journal-linux`), so
 `pacman -Ql journal` and `sudo pacman -R journal` both work. It installs into
@@ -336,7 +335,7 @@ A file arrives on another device as a correctly-sized "Downloading…" placehold
 
 **Deleting** is synced too. A deleted entry keeps its words for 30 days in **Recently Deleted**, on every device, and **Recover** brings it back everywhere. After 30 days, or on **Delete Now**, its text, place and attachments are erased on every device and on the server; only an empty marker remains, so devices that were offline still learn it was deleted. Deleting a journal moves its entries to Recently Deleted.
 
-> **Before upgrading, each device backs itself up.** The first time version 1.2 opens your journal, it copies the database to `backups/local_journals-before-journals-and-places-<time>.db` inside the app's data folder before changing anything, and won't open the journal if it can't. The data folder is `%APPDATA%\Journal` on Windows, `~/.config/Journal/` on Linux, and the app's folder under `~/Library/Application Support/` on a Mac.
+> **Before upgrading, each device backs itself up.** The first time version 1.2 opens your journal, it copies the database to `backups/local_journals-before-journals-and-places-<time>.db` inside the app's data folder before changing anything, and won't open the journal if it can't. The data folder is `%APPDATA%\Journal` on Windows, `~/.config/Journal/` on Linux, and `~/Library/Application Support/custom-journal-mac/` on a Mac.
 
 ---
 
@@ -542,7 +541,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §7 for full request/response schemas, an
 
 ## 🤝 Contributing
 
-This is a personal project. The codebase is organized so that each platform can be developed independently. The three desktop apps share all of `src/` except `src/main/index.ts` (the window and the app's lifecycle) and `src/main/biometric.ts` (Windows Hello, Touch ID, or none on Linux), so a change anywhere else belongs in all three. Some platform folders still carry `agent-*.md` files with detailed build instructions; the Linux ones have been removed now that the app is built, so the Arch instructions above are the reference for `linux-app/`.
+This is a personal project. Windows, macOS and Linux share one desktop app in `desktop-app/`: the differences between them live in `src/main/index.ts` (the window, tray and shortcuts), `src/main/biometric.ts` (Windows Hello, Touch ID, or none on Linux) and `src/renderer/lib/platform.ts` (wording and key names), so a change anywhere else reaches all three. The `server/` folder still carries `agent-server-*.md` files with the detailed instructions it was first built from.
 
 ---
 

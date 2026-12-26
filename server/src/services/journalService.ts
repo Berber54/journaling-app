@@ -2,7 +2,7 @@ import { z } from 'zod';
 import db from '../database.js';
 import { entryFromRow } from './syncService.js';
 import { AppError } from '../middleware/errorHandler.js';
-import type { JournalEntry, JournalRow } from '../shared/types.js';
+import type { JournalEntry, JournalRow } from '../types.js';
 
 export const createJournalSchema = z.object({
   id: z.string().uuid('id must be a valid UUIDv4'),
@@ -20,10 +20,6 @@ export const updateJournalSchema = z.object({
   updated_at: z.string().datetime({ message: 'updated_at must be ISO 8601' }),
 });
 
-function rowToEntry(row: JournalRow): JournalEntry {
-  return entryFromRow(row);
-}
-
 export function getAllJournals(userId: string, since?: string): JournalEntry[] {
   let rows: JournalRow[];
 
@@ -35,7 +31,7 @@ export function getAllJournals(userId: string, since?: string): JournalEntry[] {
     rows = db.prepare('SELECT * FROM journals WHERE user_id = ? ORDER BY journal_date DESC').all(userId) as JournalRow[];
   }
 
-  return rows.map(rowToEntry);
+  return rows.map(entryFromRow);
 }
 
 export function getJournalById(userId: string, id: string): JournalEntry {
@@ -47,7 +43,7 @@ export function getJournalById(userId: string, id: string): JournalEntry {
     throw new AppError(404, 'NOT_FOUND', 'Journal not found');
   }
 
-  return rowToEntry(row);
+  return entryFromRow(row);
 }
 
 export function createJournal(userId: string, entry: z.infer<typeof createJournalSchema>): JournalEntry {

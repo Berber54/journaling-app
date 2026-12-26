@@ -1,0 +1,101 @@
+# How the app is packaged into an installer. Package on the system you're
+# building for: npm run package:win, package:mac or package:linux.
+appId: com.journal.app
+# The Mac build is named "Custom Journal" instead (set by package:mac), so it
+# isn't mistaken for Apple's own Journal app.
+productName: Journal
+copyright: Copyright © 2026
+
+directories:
+  output: dist-electron
+  buildResources: build
+
+# better-sqlite3 and bcrypt are rebuilt for Electron beforehand with
+# `npx @electron/rebuild` (see the README): electron-builder's own rebuild step
+# can hang forever in its node-gyp worker on recent Node versions.
+npmRebuild: false
+
+files:
+  - dist/**/*
+  - node_modules/**/*
+  - package.json
+  # Linux reads its window and tray icons from these at runtime; Windows and
+  # macOS use the icon built into the .exe / .app.
+  - build/icons/*.png
+
+extraMetadata:
+  main: dist/main/index.js
+
+# ─── Windows ─────────────────────────────────────────────────
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+  artifactName: "${productName}-Setup-${version}.${ext}"
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Journal
+  # Installing or uninstalling never touches the journal in %APPDATA%\Journal.
+  # Don't add deleteAppDataOnUninstall: it would erase it.
+
+# ─── macOS ───────────────────────────────────────────────────
+mac:
+  appId: com.customjournal.app
+  target:
+    - target: dmg
+      arch: [universal]
+  icon: build/icon.icns
+  category: public.app-category.lifestyle
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.inherit.plist
+  artifactName: "${productName}-${version}-mac.${ext}"
+
+dmg:
+  title: "${productName} ${version}"
+  background: build/dmg-background.png
+  iconSize: 100
+  contents:
+    - { x: 380, y: 170, type: link, path: /Applications }
+    - { x: 130, y: 170, type: file }
+
+# ─── Linux ───────────────────────────────────────────────────
+linux:
+  target:
+    - target: pacman # Arch: sudo pacman -U <file>.pacman
+      arch: [x64]
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  # Also the window's WM_CLASS, which has to match StartupWMClass below, or the
+  # running window gets a second, iconless launcher entry.
+  executableName: journal
+  icon: build/icons
+  # electron-builder writes these two into the .desktop file itself, overwriting
+  # any Comment= or Categories= given under `desktop:`.
+  description: Private journaling app with sync
+  category: Office;Utility;
+  synopsis: Private journaling app with sync
+  # A flat map: electron-builder 25 copies it straight into the .desktop file
+  # (the nested `entry:` form is for version 26 and up).
+  desktop:
+    Name: Journal
+    Comment: Private journaling app with sync
+    StartupWMClass: journal
+    StartupNotify: "true"
+    Terminal: "false"
+  artifactName: "${productName}-${version}-linux-${arch}.${ext}"
+
+# Package names, so `pacman -R journal` and `apt remove journal` work. (These
+# are per-target options; electron-builder rejects them under `linux:`.)
+pacman:
+  packageName: journal
+deb:
+  packageName: journal

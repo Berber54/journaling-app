@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
 import db from '../database.js';
 import { config } from '../config.js';
-import type { MediaKind, MediaRow, MediaStatus } from '../shared/types.js';
+import type { MediaKind, MediaRow, MediaStatus } from '../types.js';
 
 /**
  * On-disk store for photo and video bytes.

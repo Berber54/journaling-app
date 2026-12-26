@@ -1,0 +1,811 @@
+/* ─── Appearance ────────────────────────────────────────────────
+   Modelled on Apple's Journal (iOS / iPadOS / macOS 26). Two palettes, chosen
+   by `data-theme` on <html>, which hooks/useAppearance.ts stamps from the
+   saved setting (Automatic follows the system). No attribute = light.
+
+   --page, --editor and --lock-bg are mirrored in shared/themes.ts
+   (SURFACE_COLORS) so the main process can colour the caption buttons that
+   float over them. Change both together.                                  */
+
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --page: #f7f3f4;
+  --page-gradient: linear-gradient(180deg, #f8f4f4 0%, #f6f0f3 55%, #f4eef3 100%);
+  --sidebar: #eae4e9;
+  --sidebar-row-hover: rgba(80, 56, 72, 0.055);
+  --sidebar-row-selected: rgba(80, 56, 72, 0.105);
+  --card: #ffffff;
+  --card-border: rgba(70, 40, 60, 0.05);
+  --card-shadow: 0 1px 2px rgba(60, 30, 50, 0.04), 0 3px 12px rgba(60, 30, 50, 0.045);
+  --card-shadow-hover: 0 2px 4px rgba(60, 30, 50, 0.05), 0 10px 28px rgba(60, 30, 50, 0.09);
+  --editor: #ffffff;
+  --lock-bg: #f4eff2;
+  --elevated: #ffffff;
+  --elevated-border: rgba(0, 0, 0, 0.07);
+  --elevated-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 12px 40px rgba(40, 20, 40, 0.18), 0 2px 8px rgba(40, 20, 40, 0.08);
+  --glass: rgba(255, 255, 255, 0.82);
+  --glass-hover: rgba(255, 255, 255, 0.96);
+  --glass-border: rgba(0, 0, 0, 0.055);
+  --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 2px 10px rgba(0, 0, 0, 0.045);
+  --toolbar-scrolled: rgba(247, 243, 244, 0.8);
+  --toolbar-scrolled-editor: rgba(255, 255, 255, 0.82);
+  --fill: rgba(118, 118, 128, 0.12);
+  --fill-hover: rgba(118, 118, 128, 0.17);
+  --fill-strong: rgba(118, 118, 128, 0.22);
+  --placeholder-tile: #ece8ec;
+
+  /* Text */
+  --label: #1d1d1f;
+  --label-secondary: #86848a;
+  --label-tertiary: #b4b1b7;
+  --label-quaternary: #d2cfd4;
+  --sidebar-header: #8a8489;
+
+  --separator: rgba(60, 60, 67, 0.12);
+  --separator-strong: rgba(60, 60, 67, 0.22);
+
+  /* Accent — the Journal purple */
+  --accent: #5d53f2;
+  --accent-hover: #5248e6;
+  --accent-pressed: #463dd4;
+  --accent-soft: #ecebfd;
+  --accent-text: #5148e0;
+  --on-accent: #ffffff;
+  --journal-chip: #ebeffb;
+
+  --scrim: rgba(40, 24, 40, 0.26);
+  --scroll-thumb: rgba(60, 45, 65, 0.22);
+  --scroll-thumb-hover: rgba(60, 45, 65, 0.4);
+  --selection: rgba(93, 83, 242, 0.2);
+
+  /* Insights tiles */
+  --insights-card: linear-gradient(172deg, #837fbb 0%, #9381b7 55%, #a184b1 100%);
+  --streak-card: radial-gradient(120% 90% at 50% 40%, #3a3f63 0%, #2b2d47 55%, #23253b 100%);
+  --stats-card: linear-gradient(165deg, #8893e4 0%, #7c7fcc 55%, #7470ae 100%);
+  --rhythm-card: linear-gradient(165deg, #6f69aa 0%, #5e5996 100%);
+  --written-card: linear-gradient(165deg, #dc8a8a 0%, #dd6b6a 50%, #de5c5c 100%);
+  --journaled-card: linear-gradient(170deg, #dc5a59 0%, #c4555f 45%, #95506f 100%);
+
+  --streak-red: #f0433a;
+  --streak-purple: #5d53f2;
+
+  /* Status */
+  --danger: #ff3b30;
+  --success: #34c759;
+  --warning: #ff9500;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --page: #0f0e12;
+  --page-gradient: linear-gradient(180deg, #100f13 0%, #0f0e12 60%, #0d0c10 100%);
+  --sidebar: #1a181e;
+  --sidebar-row-hover: rgba(255, 255, 255, 0.05);
+  --sidebar-row-selected: rgba(255, 255, 255, 0.095);
+  --card: #1d1b21;
+  --card-border: rgba(255, 255, 255, 0.055);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --card-shadow-hover: 0 4px 22px rgba(0, 0, 0, 0.55);
+  --editor: #0f0e12;
+  --lock-bg: #0f0e12;
+  --elevated: #252329;
+  --elevated-border: rgba(255, 255, 255, 0.09);
+  --elevated-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.06), 0 14px 44px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --glass: rgba(44, 42, 50, 0.8);
+  --glass-hover: rgba(58, 56, 64, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.075);
+  --glass-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --toolbar-scrolled: rgba(15, 14, 18, 0.78);
+  --toolbar-scrolled-editor: rgba(15, 14, 18, 0.8);
+  --fill: rgba(118, 118, 128, 0.24);
+  --fill-hover: rgba(118, 118, 128, 0.3);
+  --fill-strong: rgba(118, 118, 128, 0.36);
+  --placeholder-tile: #2a272e;
+
+  --label: #f5f5f7;
+  --label-secondary: #9a979f;
+  --label-tertiary: #636068;
+  --label-quaternary: #47454c;
+  --sidebar-header: #8f8b94;
+
+  --separator: rgba(255, 255, 255, 0.085);
+  --separator-strong: rgba(255, 255, 255, 0.16);
+
+  --accent: #7067ff;
+  --accent-hover: #7c74ff;
+  --accent-pressed: #625af0;
+  --accent-soft: rgba(112, 103, 255, 0.2);
+  --accent-text: #9890ff;
+  --on-accent: #ffffff;
+  --journal-chip: rgba(112, 103, 255, 0.2);
+
+  --scrim: rgba(0, 0, 0, 0.5);
+  --scroll-thumb: rgba(255, 255, 255, 0.2);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.34);
+  --selection: rgba(112, 103, 255, 0.34);
+
+  --insights-card: linear-gradient(172deg, #6d69a6 0%, #7b6ba2 55%, #886c9c 100%);
+  --streak-card: radial-gradient(120% 90% at 50% 40%, #33385a 0%, #262842 55%, #1d1f33 100%);
+  --stats-card: linear-gradient(165deg, #6f79c9 0%, #6467b0 55%, #5d5a94 100%);
+  --rhythm-card: linear-gradient(165deg, #575290 0%, #4a467c 100%);
+  --written-card: linear-gradient(165deg, #c47273 0%, #c45a59 50%, #c24e4e 100%);
+  --journaled-card: linear-gradient(170deg, #c24c4b 0%, #a94a54 45%, #7d4560 100%);
+
+  --streak-red: #ff5a50;
+  --streak-purple: #8f87ff;
+
+  --danger: #ff453a;
+  --success: #30d158;
+  --warning: #ff9f0a;
+}
+
+/* ─── Shape, type, motion ───────────────────────────────────── */
+:root {
+  /* SF Pro when it is installed; otherwise Windows 11's Segoe UI Variable,
+     which shares its proportions closely enough to read as the same family. */
+  --font-text: 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --font-rounded: 'SF Pro Rounded', 'SF Pro Display', -apple-system, 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+
+  --titlebar-height: 52px;
+  /* Width of the system minimise / maximise / close buttons drawn over the
+     page's top-right corner (3 × 46 px). Toolbars keep clear of it. */
+  --caption-buttons: 138px;
+  --sidebar-width: 292px;
+
+  --radius-card: 20px;
+  --radius-control: 10px;
+
+  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --spring: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* ─── Reset ─────────────────────────────────────────────────── */
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+  font-family: var(--font-text);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--label);
+  background: var(--page);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#root {
+  height: 100%;
+  display: flex;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: default;
+}
+
+input, textarea, select {
+  font: inherit;
+  color: inherit;
+}
+
+img, video, svg {
+  display: block;
+}
+
+/* ─── Scrollbars — thin, rounded, kept out of the title bar ─── */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 10px;
+  min-height: 40px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Scrollers that run under the title bar start their track below it, so the
+   thumb never slides beneath the caption buttons. */
+.pane-scroll::-webkit-scrollbar-track {
+  margin-top: var(--titlebar-height);
+}
+
+::selection {
+  background: var(--selection);
+}
+
+:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 1px;
+}
+
+/* Text fields draw their own rounded focus ring on their container. */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[contenteditable]:focus-visible {
+  outline: none;
+}
+
+/* ─── Window drag regions ───────────────────────────────────── */
+/* On Windows and macOS there is no title bar: these bands are what you drag
+   the window by. Anything clickable inside one has to opt back out. */
+.titlebar-drag {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.titlebar-drag button,
+.titlebar-drag input,
+.titlebar-drag select,
+.titlebar-drag a,
+.titlebar-drag label {
+  -webkit-app-region: no-drag;
+}
+
+/* ─── macOS and Linux ───────────────────────────────────────── */
+/* Neither has caption buttons over the top-right corner: on a Mac the traffic
+   lights sit top-left (inset, as in Journal's own window), and Linux keeps
+   its window manager's title bar. */
+:root[data-platform='mac'],
+:root[data-platform='linux'] {
+  --caption-buttons: 0px;
+}
+
+/* With the sidebar hidden, the page's toolbar runs under the traffic lights:
+   start its buttons after them. */
+:root[data-platform='mac'] .pane-toolbar {
+  transition: background 0.2s var(--ease), box-shadow 0.2s var(--ease), padding-left 0.32s var(--spring);
+}
+
+:root[data-platform='mac'] .app-shell:has(.sidebar.is-collapsed) .pane-toolbar {
+  padding-left: 86px;
+}
+
+/* ─── Motion ────────────────────────────────────────────────── */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes riseIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes popIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes sheetIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  15%, 45%, 75% { transform: translateX(-7px); }
+  30%, 60%, 90% { transform: translateX(7px); }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.animate-shake { animation: shake 0.42s var(--ease); }
+
+/* With the system's animation effects off. Transitions are switched off outright
+   rather than shortened: even a 0.01ms one makes `visibility` change late, so
+   a panel that has just appeared still counts as hidden and can't take focus. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition: none !important;
+  }
+}
+
+/* ─── App shell ─────────────────────────────────────────────── */
+.app-shell {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background: var(--page);
+}
+
+/* Locked: nothing of the journal is painted at all — not blurred, not dimmed,
+   simply not drawn — while the editor stays mounted underneath, so unlocking
+   returns to the exact caret, scroll position and undo history. */
+.app-shell.is-locked {
+  visibility: hidden;
+}
+
+.app-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--page-gradient);
+}
+
+.app-splash {
+  width: 100%;
+  height: 100%;
+  background: var(--lock-bg);
+}
+
+/* ─── Panes: a scroller with a glass toolbar pinned to its top ── */
+.pane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: fadeIn 0.22s var(--ease-out);
+}
+
+.pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* Room for the scrollbar is kept even when there's nothing to scroll, so
+     the column doesn't shift sideways between a long list and a short one. */
+  scrollbar-gutter: stable;
+}
+
+.pane-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: var(--titlebar-height);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 0 calc(var(--caption-buttons) + 12px) 0 14px;
+  transition: background 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.pane-toolbar.is-scrolled {
+  background: var(--toolbar-scrolled);
+  backdrop-filter: saturate(180%) blur(22px);
+  box-shadow: 0 0.5px 0 var(--separator);
+}
+
+/* A narrow pane (the window near its minimum with the sidebar open): the
+   controls get their natural width and the title takes what's left, rather
+   than both sides shrinking evenly to keep it centred. A media query, not a
+   container query: containment would make every fixed-position popover in
+   the pane position itself against the pane instead of the window. */
+@media (max-width: 1000px) {
+  .app-shell:has(.sidebar:not(.is-collapsed)) .pane-toolbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .app-shell:has(.sidebar:not(.is-collapsed)) .search-field {
+    width: 180px;
+  }
+}
+
+.toolbar-start,
+.toolbar-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.toolbar-end {
+  justify-content: flex-end;
+}
+
+.toolbar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+/* The small title that takes over once the large one has scrolled away. */
+.toolbar-title {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.18s var(--ease), transform 0.18s var(--ease);
+  pointer-events: none;
+}
+
+.pane-toolbar.is-scrolled .toolbar-title {
+  opacity: 1;
+  transform: none;
+}
+
+/* ─── Large title ───────────────────────────────────────────── */
+.large-title {
+  font-family: var(--font-display);
+  font-size: 33px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.12;
+  color: var(--label);
+}
+
+.large-subtitle {
+  margin-top: 2px;
+  font-size: 15px;
+  color: var(--label-secondary);
+}
+
+/* ─── Glass toolbar buttons (Liquid Glass, approximately) ───── */
+.glass-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--glass);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  color: var(--label);
+  transition: background 0.15s var(--ease), transform 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.glass-btn:hover:not(:disabled) {
+  background: var(--glass-hover);
+}
+
+.glass-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.glass-btn:disabled {
+  color: var(--label-tertiary);
+}
+
+.glass-btn.is-active {
+  color: var(--accent-text);
+}
+
+/* Several buttons sharing one glass capsule. */
+.glass-capsule {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 3px;
+  border-radius: 18px;
+  background: var(--glass);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+
+.glass-capsule .capsule-btn {
+  width: 38px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 15px;
+  color: var(--label);
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.glass-capsule .capsule-btn:hover:not(:disabled) {
+  background: var(--fill);
+}
+
+.glass-capsule .capsule-btn:active:not(:disabled) {
+  background: var(--fill-strong);
+}
+
+.glass-capsule .capsule-btn:disabled {
+  color: var(--label-tertiary);
+}
+
+.glass-capsule .capsule-btn.is-active {
+  color: var(--accent-text);
+}
+
+/* The round purple ✓ that finishes an edit, and the + that starts one. */
+.accent-round-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 38%, transparent);
+  transition: background 0.15s var(--ease), transform 0.15s var(--ease);
+}
+
+.accent-round-btn:hover {
+  background: var(--accent-hover);
+}
+
+.accent-round-btn:active {
+  transform: scale(0.94);
+  background: var(--accent-pressed);
+}
+
+/* ─── Search field ──────────────────────────────────────────── */
+.search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 230px;
+  height: 36px;
+  border-radius: 18px;
+  background: var(--glass);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  color: var(--label-secondary);
+  transition: width 0.25s var(--ease), box-shadow 0.15s var(--ease);
+}
+
+.search-field:focus-within {
+  box-shadow: var(--glass-shadow), 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.search-field > svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+
+.search-field input {
+  width: 100%;
+  height: 100%;
+  padding: 0 34px 0 38px;
+  background: none;
+  border: none;
+  outline: none;
+  font-size: 15px;
+  color: var(--label);
+}
+
+.search-field input::placeholder {
+  color: var(--label-secondary);
+}
+
+.search-clear {
+  position: absolute;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--label-tertiary);
+  color: var(--page);
+}
+
+@media (max-width: 1080px) {
+  .search-field { width: 180px; }
+}
+
+/* ─── Buttons ───────────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 17px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  user-select: none;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), opacity 0.15s var(--ease), transform 0.12s var(--ease);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.btn-secondary {
+  background: var(--fill);
+  color: var(--label);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--fill-hover);
+}
+
+.btn-destructive {
+  background: var(--danger);
+  color: #fff;
+}
+
+.btn-destructive:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.btn-plain {
+  height: auto;
+  padding: 0;
+  background: none;
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.btn-plain:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.btn-large {
+  height: 44px;
+  border-radius: 22px;
+  font-size: 15px;
+  padding: 0 22px;
+}
+
+/* ─── Switch ────────────────────────────────────────────────── */
+.switch {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--fill-strong);
+  transition: background 0.2s var(--ease);
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  transition: transform 0.22s var(--spring);
+}
+
+.switch.is-on {
+  background: var(--accent);
+}
+
+.switch.is-on::after {
+  transform: translateX(16px);
+}
+
+/* ─── Segmented control ─────────────────────────────────────── */
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--fill);
+}
+
+.segmented button {
+  min-width: 76px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--label);
+  transition: background 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+
+.segmented button.is-selected {
+  background: var(--elevated);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  font-weight: 600;
+}
+
+:root[data-theme='dark'] .segmented button.is-selected {
+  background: #636168;
+}
+
+/* ─── Empty states ──────────────────────────────────────────── */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 80px 24px;
+  text-align: center;
+  color: var(--label-secondary);
+  animation: riseIn 0.3s var(--ease-out);
+}
+
+.empty-state-icon {
+  margin-bottom: 8px;
+  color: var(--label-tertiary);
+}
+
+.empty-state-title {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--label);
+}
+
+.empty-state-text {
+  max-width: 380px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.empty-state .btn {
+  margin-top: 14px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.btn-small {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 14px;
+  font-size: 12.5px;
+  gap: 5px;
+}
