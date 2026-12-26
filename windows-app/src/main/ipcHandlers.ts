@@ -13,12 +13,23 @@ import {
   getMedia,
   getAllMedia,
   deleteMedia,
+  mediaFilePath,
+  getDeletedJournals,
+  restoreJournal,
+  purgeJournal,
+  purgeExpiredDeletions,
+  getNotebooks,
+  createNotebook,
+  updateNotebook,
+  deleteNotebook,
 } from './database.js';
+import { readPhotoMeta } from './exif.js';
+import { PHOTO_SUGGESTIONS_SETTING_KEY, recentPhotoMoments } from './photoSuggestions.js';
 import { importFile } from './mediaStore.js';
 import { sync, login, register, getSyncStatus, onStatusChange, onJournalsChanged } from './syncService.js';
 import { checkBiometricAvailability, verifyBiometric } from './biometric.js';
 import { exportJournals, revealExport } from './exportService.js';
-import type { ExportOptions, WindowChrome } from '../shared/types.js';
+import type { ExportOptions, NewEntryInput, NotebookInput, WindowChrome } from '../shared/types.js';
 import { TITLEBAR_HEIGHT } from '../shared/themes.js';
 import { holdLockForDialog } from './lockPolicy.js';
 
@@ -26,10 +37,21 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 const BCRYPT_ROUNDS = 12;
 
+// ─── macOS: the dock badge shows how many entries haven't synced ───
+function updateDockBadge(pendingCount: number): void {
+  if (process.platform !== 'darwin' || !app.dock) return;
+  app.dock.setBadge(pendingCount > 0 ? pendingCount.toString() : '');
+}
+
 // Debounce timer for sync-after-save
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 function debouncedSync(): void {
+  // Refresh the badge from the new pending count straight away: a sync that is
+  // offline or not set up returns before it reports a status change, which is
+  // exactly when the badge matters (entries with no server to go to).
+  updateDockBadge(getSyncStatus().pendingCount);
+
   if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
   syncDebounceTimer = setTimeout(() => {
     sync().catch(err => console.error('[ipc] Debounced sync failed:', err));
@@ -48,7 +70,7 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     return getJournalById(id);
   });
 
-  ipcMain.handle('journal:create', (_event, entry: { title: string; content: string; journal_date: string }) => {
+  ipcMain.handle('journal:create', (_event, entry: NewEntryInput) => {
     const created = createJournal(entry);
     debouncedSync();
     return created;
@@ -79,6 +101,57 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     debouncedSync();
   });
 
+  // ─── Recently Deleted ──────────────────────────────────────
+
+  ipcMain.handle('journal:get-deleted', () => getDeletedJournals());
+
+  ipcMain.handle('journal:restore', (_event, id: string) => {
+    const restored = restoreJournal(id);
+    debouncedSync();
+    return restored;
+  });
+
+  ipcMain.handle('journal:purge', (_event, id: string) => {
+    purgeJournal(id);
+    debouncedSync();
+  });
+
+  // Thirty days in Recently Deleted, then gone — checked at launch and every
+  // few hours, for an app that's left running.
+  const purgeExpired = () => {
+    try {
+      if (purgeExpiredDeletions() > 0) {
+        debouncedSync();
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('journal:changed');
+      }
+    } catch (err) {
+      console.error('[ipc] Purging expired deletions failed:', err);
+    }
+  };
+  purgeExpired();
+  setInterval(purgeExpired, 6 * 60 * 60 * 1000);
+
+  // ─── Journals (notebooks) ──────────────────────────────────
+
+  ipcMain.handle('notebook:list', () => getNotebooks());
+
+  ipcMain.handle('notebook:create', (_event, input: NotebookInput) => {
+    const created = createNotebook(input);
+    debouncedSync();
+    return created;
+  });
+
+  ipcMain.handle('notebook:update', (_event, id: string, input: NotebookInput) => {
+    const updated = updateNotebook(id, input);
+    debouncedSync();
+    return updated;
+  });
+
+  ipcMain.handle('notebook:delete', (_event, id: string) => {
+    deleteNotebook(id);
+    debouncedSync();
+  });
+
   // ─── Media Handlers (images + video) ───────────────────────
 
   // The renderer hands over a path, not bytes: a video has no business crossing
@@ -104,6 +177,30 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     debouncedSync(); // propagate the tombstone so it's removed everywhere
   });
 
+  // A photo's own GPS position, read from the file on this device. Used to
+  // offer (or fill in) the entry's place; never stored or synced by itself.
+  ipcMain.handle('media:geotag', async (_event, id: string) => {
+    const file = typeof id === 'string' ? mediaFilePath(id) : null;
+    if (!file) return null;
+    const meta = await readPhotoMeta(file);
+    return meta.lat !== null && meta.lon !== null ? { lat: meta.lat, lon: meta.lon } : null;
+  });
+
+  ipcMain.handle('file:geotag', async (_event, sourcePath: string) => {
+    if (typeof sourcePath !== 'string' || !/\.jpe?g$/i.test(sourcePath)) return null;
+    const meta = await readPhotoMeta(sourcePath);
+    return meta.lat !== null && meta.lon !== null ? { lat: meta.lat, lon: meta.lon } : null;
+  });
+
+  // ─── Suggestions ───────────────────────────────────────────
+
+  // Reads the Pictures folder only once the user has turned this on in
+  // Settings; checked here too, so no other caller can start it.
+  ipcMain.handle('suggestions:recent-photos', async () => {
+    if (getConfig(PHOTO_SUGGESTIONS_SETTING_KEY) !== 'true') return [];
+    return recentPhotoMoments();
+  });
+
   // ─── Sync Handlers ─────────────────────────────────────────
 
   ipcMain.handle('sync:trigger', async () => {
@@ -119,6 +216,7 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('sync:on-status-change', status);
     }
+    updateDockBadge(status.pendingCount);
   });
 
   // Tell the renderer to reload its journal list after a sync pulls new data
@@ -163,7 +261,7 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     holdLockForDialog();
   });
 
-  // ─── Biometric Handlers (Windows Hello) ────────────────────
+  // ─── Biometric Handlers (Windows Hello / Touch ID) ──────────
 
   ipcMain.handle('biometric:available', () => {
     return checkBiometricAvailability();
@@ -173,6 +271,8 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     // Bring our window to the foreground first. Windows grants the child
     // PowerShell process the right to foreground the Hello prompt only when
     // it is spawned by the current foreground process — this guarantees that.
+    // (On a Mac the Touch ID sheet is presented by this app, so a window left
+    // in the background would leave nothing visible to respond to.)
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.show();
       mainWindow.focus();
@@ -185,11 +285,14 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
 
   // Writing files needs a save/folder dialog, which belongs to the window, and
   // reads the local database directly — so it all lives in the main process.
-  ipcMain.handle('export:run', async (_event, options: ExportOptions) => {
+  ipcMain.handle('export:run', async (event, options: ExportOptions) => {
     // The save/folder dialog takes focus from the window; that isn't the user
     // walking away, so it mustn't lock the journal behind the dialog.
     holdLockForDialog();
-    return exportJournals(mainWindow, options);
+    // Parent the dialog to the window that asked. Not `mainWindow`: on a Mac
+    // that's a stand-in following whichever window exists, and Electron reads
+    // anything that isn't a real BrowserWindow as the dialog's options instead.
+    return exportJournals(BrowserWindow.fromWebContents(event.sender), options);
   });
 
   ipcMain.handle('export:reveal', (_event, target: string) => {
@@ -234,11 +337,20 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   ipcMain.handle('window:set-chrome', (_event, chrome: WindowChrome) => {
     if (!chrome || !HEX_COLOR.test(chrome.color) || !HEX_COLOR.test(chrome.symbolColor)) return;
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setTitleBarOverlay({
-        color: chrome.color,
-        symbolColor: chrome.symbolColor,
-        height: TITLEBAR_HEIGHT,
-      });
+      // Only Windows draws caption buttons over the page; a Mac's traffic
+      // lights and Linux's title bar look after themselves.
+      if (process.platform === 'win32') {
+        try {
+          mainWindow.setTitleBarOverlay({
+            color: chrome.color,
+            symbolColor: chrome.symbolColor,
+            height: TITLEBAR_HEIGHT,
+          });
+        } catch {
+          // A window made without the overlay (the Mac or Linux build run on
+          // Windows for testing) — nothing to recolour.
+        }
+      }
       mainWindow.setBackgroundColor(chrome.color);
     }
   });

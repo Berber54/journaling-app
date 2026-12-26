@@ -1,39 +1,61 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { JournalEntry, JournalMedia } from '../../shared/types';
+import type { JournalEntry, JournalMedia, Notebook } from '../../shared/types';
 import { digestEntry, foldForSearch } from '../lib/entryDigest';
 import { monthHeader } from '../lib/dates';
-import { EntryCard } from './EntryCard';
+import { notebookColor } from '../lib/notebooks';
+import { EntryCard, orderedMedia } from './EntryCard';
+import { JournalGlyph } from './JournalIcons';
 import { Menu, pointRect, rectOf, type AnchorRect, type MenuEntry } from './Popover';
 import {
+  ArrowUturnLeft,
   Bookmark,
   BookmarkFill,
   Butterfly,
   Ellipsis,
   Grid,
+  MapPin,
   Pencil,
   PhotoStack,
   Plus,
   Search,
   Share,
+  Sparkles,
   Trash,
   Xmark,
 } from './Icons';
 import '../styles/timeline.css';
+import { THIS_DEVICE, keys } from '../lib/platform';
 
-export type Collection = 'all' | 'bookmarked' | 'media';
+/** What the list is narrowed to inside the chosen journal, from the ••• menu. */
+export type EntryFilter = 'all' | 'bookmarked' | 'media' | 'places';
 
-const TITLES: Record<Collection, string> = {
-  all: 'All Entries',
+const FILTER_TITLES: Record<EntryFilter, string> = {
+  all: '',
   bookmarked: 'Bookmarked',
   media: 'Photos & Videos',
+  places: 'Places',
 };
 
+export const RECENTLY_DELETED_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** "29 days" — what's left before a deleted entry is gone for good. */
+export function daysLeft(deletedAt: string, now = Date.now()): string {
+  const left = Math.ceil((new Date(deletedAt).getTime() + RECENTLY_DELETED_DAYS * DAY_MS - now) / DAY_MS);
+  const n = Math.max(1, Math.min(RECENTLY_DELETED_DAYS, left));
+  return n === 1 ? '1 day' : `${n} days`;
+}
+
 interface EntryTimelineProps {
+  mode: 'entries' | 'deleted';
   entries: JournalEntry[];
-  collection: Collection;
-  onSelectCollection: (c: Collection) => void;
+  /** "All Entries", or the journal's name. */
+  title: string;
+  filter: EntryFilter;
+  onFilterChange: (f: EntryFilter) => void;
   mediaByEntry: Map<string, JournalMedia[]>;
-  bookmarks: Set<string>;
+  notebooks: Notebook[];
+  notebookOf: (entry: JournalEntry) => Notebook;
   showPreviews: boolean;
   query: string;
   onQueryChange: (q: string) => void;
@@ -42,69 +64,92 @@ interface EntryTimelineProps {
   leading?: React.ReactNode;
   /** Where the list was scrolled to, kept across opening and closing entries. */
   scrollMemory: React.MutableRefObject<number>;
+  /** Changes when the list is a different one (journal, filter): scroll resets. */
+  listKey: string;
   onOpen: (id: string) => void;
   onNew: () => void;
+  onSuggestions: () => void;
   onToggleBookmark: (id: string) => void;
+  onMove: (id: string, notebookId: string) => void;
   onExport: (ids: string[]) => void;
   onDelete: (id: string) => void;
+  onRestore: (ids: string[]) => void;
+  onPurge: (ids: string[]) => void;
 }
 
-/**
- * Photos and videos in the order the entry shows them, then any the text
- * doesn't place (an older entry's gallery) — what the card collage draws.
- */
-function orderedMedia(figureIds: string[], media: JournalMedia[] | undefined): JournalMedia[] {
-  if (!media || media.length === 0) return [];
-  const byId = new Map(media.map((m) => [m.id, m]));
-  const out: JournalMedia[] = [];
-  for (const id of figureIds) {
-    const m = byId.get(id);
-    if (m) {
-      out.push(m);
-      byId.delete(id);
-    }
-  }
-  return out.concat([...byId.values()]);
+/** "Journal" menu section: one checked row per journal. */
+export function moveItems(notebooks: Notebook[], current: string, onMove: (notebookId: string) => void): MenuEntry[] {
+  if (notebooks.length < 2) return [];
+  return [
+    { kind: 'header', label: 'Journal' },
+    ...notebooks.map(
+      (nb): MenuEntry => ({
+        label: nb.name,
+        icon: (
+          <span style={{ color: notebookColor(nb.color), display: 'inline-flex' }}>
+            <JournalGlyph icon={nb.icon} size={16} />
+          </span>
+        ),
+        checked: nb.id === current,
+        onSelect: () => { if (nb.id !== current) onMove(nb.id); },
+      })
+    ),
+    { kind: 'separator' },
+  ];
 }
 
 export default function EntryTimeline({
+  mode,
   entries,
-  collection,
-  onSelectCollection,
+  title,
+  filter,
+  onFilterChange,
   mediaByEntry,
-  bookmarks,
+  notebooks,
+  notebookOf,
   showPreviews,
   query,
   onQueryChange,
   searchRef,
   leading,
   scrollMemory,
+  listKey,
   onOpen,
   onNew,
+  onSuggestions,
   onToggleBookmark,
+  onMove,
   onExport,
   onDelete,
+  onRestore,
+  onPurge,
 }: EntryTimelineProps) {
+  const deletedMode = mode === 'deleted';
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [scrolled, setScrolled] = useState(false);
-  const [menu, setMenu] = useState<{ anchor: AnchorRect; items: MenuEntry[]; opener: Element | null; placement: 'bottom-start' | 'bottom-end' } | null>(null);
+  const [menu, setMenu] = useState<{ anchor: AnchorRect; items: MenuEntry[]; opener: Element | null; placement: 'bottom-start' | 'bottom-end'; filter?: boolean } | null>(null);
 
   const visible = useMemo(() => {
     const needle = foldForSearch(query.trim());
-    return entries
-      .filter((e) => !e.deleted)
+    const list = entries
       .filter((e) => {
-        if (collection === 'bookmarked') return bookmarks.has(e.id);
-        if (collection === 'media') return (mediaByEntry.get(e.id)?.length ?? 0) > 0;
+        if (deletedMode) return true;
+        if (filter === 'bookmarked') return !!e.bookmarked;
+        if (filter === 'media') return (mediaByEntry.get(e.id)?.length ?? 0) > 0;
+        if (filter === 'places') return !!e.location;
         return true;
       })
-      .filter((e) => !needle || digestEntry(e).haystack.includes(needle))
-      .sort((a, b) => new Date(b.journal_date).getTime() - new Date(a.journal_date).getTime());
-  }, [entries, collection, bookmarks, mediaByEntry, query]);
+      .filter((e) => !needle || digestEntry(e).haystack.includes(needle) || foldForSearch(e.location?.name ?? '').includes(needle));
+    // Recently Deleted lists by deletion, most recent first.
+    return deletedMode
+      ? list.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      : list.sort((a, b) => new Date(b.journal_date).getTime() - new Date(a.journal_date).getTime());
+  }, [entries, filter, mediaByEntry, query, deletedMode]);
 
   // Month sections, newest first. The current month needs no heading — it's
   // simply the top of the list, as in Journal.
   const groups = useMemo(() => {
+    if (deletedMode) return [{ key: 'deleted', label: null as string | null, entries: visible }];
     const now = new Date();
     const thisMonth = `${now.getFullYear()}-${now.getMonth()}`;
     const out: { key: string; label: string | null; entries: JournalEntry[] }[] = [];
@@ -119,7 +164,7 @@ export default function EntryTimeline({
       group.entries.push(e);
     }
     return out;
-  }, [visible]);
+  }, [visible, deletedMode]);
 
   // Come back to the same place in the list after closing an entry.
   useLayoutEffect(() => {
@@ -127,21 +172,32 @@ export default function EntryTimeline({
     if (!el) return;
     el.scrollTop = scrollMemory.current;
     setScrolled(el.scrollTop > 2);
-    // Only on mount: switching collections resets the memory explicitly.
+    // Only on mount: switching lists resets the memory explicitly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const lastCollection = useRef(collection);
+  const lastKey = useRef(listKey);
   useLayoutEffect(() => {
-    if (lastCollection.current === collection) return;
-    lastCollection.current = collection;
+    if (lastKey.current === listKey) return;
+    lastKey.current = listKey;
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
     scrollMemory.current = 0;
-  }, [collection, scrollMemory]);
+  }, [listKey, scrollMemory]);
+
+  const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
 
   const entryMenu = useCallback(
     (id: string): MenuEntry[] => {
-      const marked = bookmarks.has(id);
+      const entry = byId.get(id);
+      if (!entry) return [];
+      if (deletedMode) {
+        return [
+          { label: 'Recover', icon: <ArrowUturnLeft size={17} />, onSelect: () => onRestore([id]) },
+          { kind: 'separator' },
+          { label: 'Delete Now', icon: <Trash size={17} />, destructive: true, onSelect: () => onPurge([id]) },
+        ];
+      }
+      const marked = !!entry.bookmarked;
       return [
         { label: 'Edit Entry', icon: <Pencil size={17} />, onSelect: () => onOpen(id) },
         {
@@ -151,10 +207,11 @@ export default function EntryTimeline({
         },
         { label: 'Export Entry…', icon: <Share size={17} />, onSelect: () => onExport([id]) },
         { kind: 'separator' },
+        ...moveItems(notebooks, notebookOf(entry).id, (nb) => onMove(id, nb)),
         { label: 'Delete Entry', icon: <Trash size={17} />, destructive: true, onSelect: () => onDelete(id) },
       ];
     },
-    [bookmarks, onOpen, onToggleBookmark, onExport, onDelete]
+    [byId, deletedMode, notebooks, notebookOf, onOpen, onToggleBookmark, onExport, onMove, onDelete, onRestore, onPurge]
   );
 
   const openCardMenu = useCallback(
@@ -171,27 +228,34 @@ export default function EntryTimeline({
   );
 
   const openFilterMenu = (opener: HTMLElement) => {
-    const items: MenuEntry[] = [
-      { kind: 'header', label: 'Show' },
-      { label: 'All Entries', icon: <Grid size={17} />, checked: collection === 'all', onSelect: () => onSelectCollection('all') },
-      { label: 'Bookmarked', icon: <Bookmark size={17} />, checked: collection === 'bookmarked', onSelect: () => onSelectCollection('bookmarked') },
-      { label: 'Photos & Videos', icon: <PhotoStack size={17} />, checked: collection === 'media', onSelect: () => onSelectCollection('media') },
-      { kind: 'separator' },
-      {
-        label: visible.length === 1 ? 'Export This Entry…' : `Export ${visible.length} Entries…`,
-        icon: <Share size={17} />,
-        disabled: visible.length === 0,
-        onSelect: () => onExport(visible.map((e) => e.id)),
-      },
-    ];
-    setMenu((m) => (m?.opener === opener ? null : { anchor: rectOf(opener), items, opener, placement: 'bottom-end' }));
+    const ids = visible.map((e) => e.id);
+    const items: MenuEntry[] = deletedMode
+      ? [
+          { label: 'Recover All', icon: <ArrowUturnLeft size={17} />, disabled: ids.length === 0, onSelect: () => onRestore(ids) },
+          { kind: 'separator' },
+          { label: 'Delete All', icon: <Trash size={17} />, destructive: true, disabled: ids.length === 0, onSelect: () => onPurge(ids) },
+        ]
+      : [
+          { kind: 'header', label: 'Show' },
+          { label: 'All Entries', icon: <Grid size={17} />, checked: filter === 'all', onSelect: () => onFilterChange('all') },
+          { label: 'Bookmarked', icon: <Bookmark size={17} />, checked: filter === 'bookmarked', onSelect: () => onFilterChange('bookmarked') },
+          { label: 'Photos & Videos', icon: <PhotoStack size={17} />, checked: filter === 'media', onSelect: () => onFilterChange('media') },
+          { label: 'Places', icon: <MapPin size={17} />, checked: filter === 'places', onSelect: () => onFilterChange('places') },
+          { kind: 'separator' },
+          {
+            label: visible.length === 1 ? 'Export This Entry…' : `Export ${visible.length} Entries…`,
+            icon: <Share size={17} />,
+            disabled: visible.length === 0,
+            onSelect: () => onExport(ids),
+          },
+        ];
+    setMenu((m) => (m?.opener === opener ? null : { anchor: rectOf(opener), items, opener, placement: 'bottom-end', filter: true }));
   };
 
-  const title = TITLES[collection];
+  const heading = deletedMode ? 'Recently Deleted' : filter === 'all' ? title : FILTER_TITLES[filter];
   const countLabel = `${visible.length.toLocaleString('en-US')} ${visible.length === 1 ? 'Entry' : 'Entries'}`;
   const searching = query.trim() !== '';
-
-  const totalLive = entries.filter((e) => !e.deleted).length;
+  const now = Date.now();
 
   let empty: React.ReactNode = null;
   if (visible.length === 0) {
@@ -203,26 +267,47 @@ export default function EntryTimeline({
           <span className="empty-state-text">No entries match “{query.trim()}”.</span>
         </div>
       );
-    } else if (totalLive === 0) {
+    } else if (deletedMode) {
+      empty = (
+        <div className="empty-state">
+          <span className="empty-state-icon"><Trash size={46} strokeWidth={1.6} /></span>
+          <span className="empty-state-title">No Recently Deleted Entries</span>
+          <span className="empty-state-text">Deleted entries stay here for {RECENTLY_DELETED_DAYS} days, then they’re gone for good.</span>
+        </div>
+      );
+    } else if (entries.length === 0) {
       empty = (
         <div className="empty-state">
           <span className="empty-state-icon timeline-empty-mark"><Butterfly size={76} /></span>
           <span className="empty-state-title">Start Journaling</span>
           <span className="empty-state-text">
-            Write about your day, your thoughts, or the moments you want to remember. Your entries stay private on
-            this PC.
+            Write about your day, your thoughts, or the moments you want to remember. Your entries stay private on{' '}
+            {THIS_DEVICE}.
           </span>
-          <button type="button" className="btn btn-primary btn-large" onClick={onNew}>
-            <Plus size={18} strokeWidth={2.4} /> New Entry
-          </button>
+          <div className="empty-state-actions">
+            <button type="button" className="btn btn-primary btn-large" onClick={onNew}>
+              <Plus size={18} strokeWidth={2.4} /> New Entry
+            </button>
+            <button type="button" className="btn btn-secondary btn-large" onClick={onSuggestions}>
+              <Sparkles size={18} /> Suggestions
+            </button>
+          </div>
         </div>
       );
-    } else if (collection === 'bookmarked') {
+    } else if (filter === 'bookmarked') {
       empty = (
         <div className="empty-state">
           <span className="empty-state-icon"><Bookmark size={46} strokeWidth={1.6} /></span>
           <span className="empty-state-title">No Bookmarked Entries</span>
           <span className="empty-state-text">Bookmark an entry from its ••• menu to keep it close at hand.</span>
+        </div>
+      );
+    } else if (filter === 'places') {
+      empty = (
+        <div className="empty-state">
+          <span className="empty-state-icon"><MapPin size={46} strokeWidth={1.6} /></span>
+          <span className="empty-state-title">No Entries with Places</span>
+          <span className="empty-state-text">Add a location to an entry with the pin in its toolbar.</span>
         </div>
       );
     } else {
@@ -250,15 +335,26 @@ export default function EntryTimeline({
         <header className={`pane-toolbar titlebar-drag ${scrolled ? 'is-scrolled' : ''}`}>
           <div className="toolbar-start">{leading}</div>
           <div className="toolbar-center">
-            <span className="toolbar-title">{title}</span>
+            <span className="toolbar-title">{heading}</span>
           </div>
           <div className="toolbar-end">
+            {!deletedMode && (
+              <button
+                type="button"
+                className="glass-btn"
+                onClick={onSuggestions}
+                aria-label="Journaling suggestions"
+                title="Journaling suggestions"
+              >
+                <Sparkles size={19} />
+              </button>
+            )}
             <button
               type="button"
-              className={`glass-btn ${menu && menu.opener && menu.items[0]?.kind === 'header' ? 'is-active' : ''}`}
+              className={`glass-btn ${menu?.filter ? 'is-active' : ''}`}
               onClick={(e) => openFilterMenu(e.currentTarget)}
-              aria-label="Filter and export"
-              title="Filter and export"
+              aria-label={deletedMode ? 'Recover or delete' : 'Filter and export'}
+              title={deletedMode ? 'Recover or delete' : 'Filter and export'}
             >
               <Ellipsis size={20} />
             </button>
@@ -290,14 +386,18 @@ export default function EntryTimeline({
 
         <div className="timeline-column">
           <div className="timeline-heading">
-            <h1 className="large-title">{searching ? 'Results' : title}</h1>
-            <p className="large-subtitle">{countLabel}</p>
+            <h1 className="large-title">{searching ? 'Results' : heading}</h1>
+            <p className="large-subtitle">
+              {deletedMode && !searching
+                ? `${countLabel} · Entries are deleted for good after ${RECENTLY_DELETED_DAYS} days`
+                : countLabel}
+            </p>
           </div>
 
           {empty}
 
           {groups.map((group) => (
-            <section key={group.key} className="timeline-group" aria-label={group.label ?? 'This month'}>
+            <section key={group.key} className="timeline-group" aria-label={group.label ?? (deletedMode ? 'Recently deleted' : 'This month')}>
               {group.label && <h2 className="timeline-month">{group.label}</h2>}
               {group.entries.map((entry) => {
                 const digest = digestEntry(entry);
@@ -307,8 +407,9 @@ export default function EntryTimeline({
                     entry={entry}
                     digest={digest}
                     media={orderedMedia(digest.figureIds, mediaByEntry.get(entry.id))}
-                    bookmarked={bookmarks.has(entry.id)}
+                    notebook={notebookOf(entry)}
                     showPreview={showPreviews}
+                    deletedNote={deletedMode ? daysLeft(entry.updated_at, now) : undefined}
                     onOpen={onOpen}
                     onMenu={openCardMenu}
                   />
@@ -319,9 +420,11 @@ export default function EntryTimeline({
         </div>
       </div>
 
-      <button type="button" className="fab" onClick={onNew} aria-label="New entry" title="New entry (Ctrl+N)">
-        <Plus size={26} strokeWidth={2.4} />
-      </button>
+      {!deletedMode && (
+        <button type="button" className="fab" onClick={onNew} aria-label="New entry" title={`New entry (${keys('N')})`}>
+          <Plus size={26} strokeWidth={2.4} />
+        </button>
+      )}
 
       {menu && (
         <Menu

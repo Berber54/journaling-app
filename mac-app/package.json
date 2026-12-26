@@ -1,6 +1,6 @@
 {
   "name": "custom-journal-mac",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Custom Journal — macOS Desktop App",
   "main": "dist/main/index.js",
   "type": "module",

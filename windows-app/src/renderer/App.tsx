@@ -1,33 +1,53 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import LockScreen from './components/LockScreen';
-import Sidebar, { type CoverPhoto, type Section } from './components/Sidebar';
-import EntryTimeline from './components/EntryTimeline';
+import Sidebar, { type Section } from './components/Sidebar';
+import EntryTimeline, { type EntryFilter, moveItems } from './components/EntryTimeline';
 import InsightsView from './components/InsightsView';
+import PlacesView from './components/PlacesView';
 import JournalEditor, { type EditorCloseInfo, type EditorHandle } from './components/JournalEditor';
 import Settings from './components/Settings';
 import ExportPanel from './components/ExportPanel';
+import NotebookSheet from './components/NotebookSheet';
+import SuggestionsSheet, { type MomentPick } from './components/SuggestionsSheet';
 import { ConfirmDialog } from './components/Sheet';
-import { SidebarLeft } from './components/Icons';
-import { useJournals } from './hooks/useJournals';
+import { Menu, pointRect, rectOf, type AnchorRect, type MenuEntry } from './components/Popover';
+import { Bookmark, BookmarkFill, Pencil, Share, SidebarLeft, Trash } from './components/Icons';
+import { useJournals, type EntryMeta } from './hooks/useJournals';
+import { useNotebooks } from './hooks/useNotebooks';
 import { useLock } from './hooks/useLock';
 import { useSync } from './hooks/useSync';
 import { useAppearance } from './hooks/useAppearance';
-import { useBookmarks } from './hooks/useBookmarks';
 import { useSetting } from './hooks/useSetting';
 import { useMediaIndex } from './hooks/useMediaIndex';
 import { sidebarInsights } from './lib/insights';
 import { isEntryEmpty } from './lib/entryDigest';
+import { entryNotebookId, FALLBACK_NOTEBOOK } from './lib/notebooks';
 import { nowISO } from './lib/utils';
 import { SURFACE_COLORS, SYMBOL_COLORS, type ChromeSurface } from '../shared/themes';
-import type { JournalEntry, JournalMedia } from '../shared/types';
+import { DEFAULT_NOTEBOOK_ID, type JournalEntry, type Notebook } from '../shared/types';
+import { THIS_DEVICE, keys } from './lib/platform';
 
 /** app_config key holding whether the sidebar is collapsed (local to this device). */
 const SIDEBAR_SETTING_KEY = 'sidebar_collapsed';
 /** app_config key: 'false' hides entry text and photos in the list. */
 const PREVIEWS_SETTING_KEY = 'show_previews';
+/** app_config key: 'true' lets Suggestions look at the Pictures folder. */
+const PHOTO_SUGGESTIONS_KEY = 'suggest_photos';
+
+interface ConfirmState {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  action: () => void | Promise<void>;
+}
+
+const PROMPT_STYLE = 'color: rgb(123, 104, 238); font-weight: 600;';
+const escapeHtml = (t: string) =>
+  t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 export default function App() {
-  const { entries, create, update, remove } = useJournals();
+  const { entries, deleted, create, update, updateMeta, remove, discard, restore, purge, refresh } = useJournals();
+  const { notebooks, byId: notebookById, create: createNotebook, save: saveNotebook, remove: removeNotebook } = useNotebooks();
   const {
     locked,
     hasPin,
@@ -40,18 +60,24 @@ export default function App() {
   } = useLock();
   const syncStatus = useSync();
   const { mode: appearance, resolved, setMode: setAppearance } = useAppearance();
-  const { bookmarks, toggleBookmark } = useBookmarks();
   const [previewsSetting, setPreviewsSetting] = useSetting(PREVIEWS_SETTING_KEY, 'true');
   const showPreviews = previewsSetting !== 'false';
+  const [photoSuggestSetting, setPhotoSuggestSetting] = useSetting(PHOTO_SUGGESTIONS_KEY, 'false');
+  const photoSuggestions = photoSuggestSetting === 'true';
   const { mediaByEntry, refreshMedia } = useMediaIndex();
 
   const [section, setSection] = useState<Section>('all');
+  const [filter, setFilter] = useState<EntryFilter>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  // The journal sheet: undefined = shut, null = a new journal, else the one being edited.
+  const [notebookSheet, setNotebookSheet] = useState<Notebook | null | undefined>(undefined);
   // Entry ids ticked when the export sheet opens; null means it's shut.
   const [exportSelection, setExportSelection] = useState<string[] | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [placesMenu, setPlacesMenu] = useState<{ anchor: AnchorRect; items: MenuEntry[]; opener: Element | null } | null>(null);
   const [query, setQuery] = useState('');
   // Nothing of the journal is put on the page until it has been unlocked once.
   // After that it stays mounted (hidden) under the lock screen, so an open
@@ -76,9 +102,22 @@ export default function App() {
     [live]
   );
 
+  const notebookOf = useCallback(
+    (entry: JournalEntry): Notebook => notebookById.get(entryNotebookId(entry, notebookById)) ?? notebookById.get(DEFAULT_NOTEBOOK_ID) ?? FALLBACK_NOTEBOOK,
+    [notebookById]
+  );
+
+  // The journal a section is showing (null for All Entries and the special views).
+  const scopedNotebook = section.startsWith('nb:') ? notebookById.get(section.slice(3)) ?? null : null;
+
   useEffect(() => {
     if (!locked) setEverUnlocked(true);
   }, [locked]);
+
+  // A journal deleted (here or on another device) while it was showing.
+  useEffect(() => {
+    if (section.startsWith('nb:') && !notebookById.has(section.slice(3))) setSection('all');
+  }, [section, notebookById]);
 
   // The open entry vanished (deleted on another device): back to the list.
   useEffect(() => {
@@ -121,55 +160,162 @@ export default function App() {
 
   const selectSection = useCallback(async (next: Section) => {
     await leaveEditor();
+    if (next !== section) setFilter('all');
     setSection(next);
-  }, [leaveEditor]);
+  }, [leaveEditor, section]);
 
-  const openEntry = useCallback((id: string) => {
+  const openEntry = useCallback(async (id: string) => {
+    if (editingId && editingId !== id) await leaveEditor();
     autoFocusId.current = null;
     setEditingId(id);
-  }, []);
+  }, [editingId, leaveEditor]);
 
-  const handleNewEntry = useCallback(async () => {
+  /** New entries go into the journal on screen, or the default one. */
+  const targetNotebook = scopedNotebook && scopedNotebook.id !== DEFAULT_NOTEBOOK_ID ? scopedNotebook.id : null;
+
+  /**
+   * Make an entry and open it. `prepare` runs in between — for attachments,
+   * which have to be in place before the editor loads so it can lay them out.
+   */
+  const startEntry = useCallback(async (
+    init: Partial<Parameters<typeof create>[0]> = {},
+    prepare?: (entry: JournalEntry) => Promise<void>
+  ) => {
     await leaveEditor();
-    const entry = await create({ title: '', content: '', journal_date: nowISO() });
+    const entry = await create({ title: '', content: '', journal_date: nowISO(), notebook_id: targetNotebook, ...init });
     freshIds.current.add(entry.id);
+    if (prepare) await prepare(entry);
     autoFocusId.current = entry.id;
-    if (section === 'insights') setSection('all');
+    if (section === 'insights' || section === 'places' || section === 'deleted') setSection('all');
     setEditingId(entry.id);
-  }, [leaveEditor, create, section]);
+    return entry;
+  }, [leaveEditor, create, section, targetNotebook]);
+
+  const handleNewEntry = useCallback(() => { void startEntry(); }, [startEntry]);
 
   const handleEditorClose = useCallback(({ empty }: EditorCloseInfo) => {
     const id = editingId;
     setEditingId(null);
     if (id && empty && freshIds.current.has(id)) {
       freshIds.current.delete(id);
-      void remove(id);
+      void discard(id);
     }
     void refreshMedia();
-  }, [editingId, remove, refreshMedia]);
+  }, [editingId, discard, refreshMedia]);
 
   const handleSave = useCallback(async (id: string, updates: Partial<JournalEntry>) => {
     await update(id, updates);
   }, [update]);
 
-  const confirmDelete = useCallback(async () => {
-    const id = pendingDelete;
-    setPendingDelete(null);
-    if (!id) return;
-    freshIds.current.delete(id);
-    // Write the open entry's last words first, so the delete is the final word.
-    if (editingId === id) await leaveEditor();
-    await remove(id);
-    if (bookmarks.has(id)) toggleBookmark(id);
+  const setMeta = useCallback((id: string, meta: Partial<EntryMeta>) => {
+    void updateMeta(id, meta);
+  }, [updateMeta]);
+
+  const toggleBookmark = useCallback((id: string) => {
+    const entry = live.find((e) => e.id === id);
+    if (entry) setMeta(id, { bookmarked: !entry.bookmarked });
+  }, [live, setMeta]);
+
+  const moveEntry = useCallback((id: string, notebookId: string) => {
+    setMeta(id, { notebook_id: notebookId === DEFAULT_NOTEBOOK_ID ? null : notebookId });
+  }, [setMeta]);
+
+  const requestDelete = useCallback((id: string) => {
+    setConfirm({
+      title: 'Delete Entry?',
+      message: `This entry will move to Recently Deleted on ${THIS_DEVICE} and your other devices. You can recover it there for 30 days.`,
+      confirmLabel: 'Delete',
+      action: async () => {
+        freshIds.current.delete(id);
+        // Write the open entry's last words first, so the delete is the final word.
+        if (editingId === id) await leaveEditor();
+        await remove(id);
+        void refreshMedia();
+      },
+    });
+  }, [editingId, leaveEditor, remove, refreshMedia]);
+
+  const restoreEntries = useCallback(async (ids: string[]) => {
+    for (const id of ids) await restore(id);
     void refreshMedia();
-  }, [pendingDelete, editingId, leaveEditor, remove, bookmarks, toggleBookmark, refreshMedia]);
+  }, [restore, refreshMedia]);
+
+  const purgeEntries = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    setConfirm({
+      title: ids.length === 1 ? 'Delete Entry Now?' : `Delete ${ids.length} Entries Now?`,
+      message: `${ids.length === 1 ? 'This entry' : 'These entries'}, with ${ids.length === 1 ? 'its' : 'their'} photos and videos, will be deleted for good from ${THIS_DEVICE} and your other devices. This can’t be undone.`,
+      confirmLabel: 'Delete',
+      action: async () => {
+        for (const id of ids) await purge(id);
+        void refreshMedia();
+      },
+    });
+  }, [purge, refreshMedia]);
 
   const openExportAll = useCallback(() => {
     setExportSelection(listed.map((e) => e.id));
   }, [listed]);
 
+  // ─── Journals ──────────────────────────────────────────────────
+  const saveNotebookSheet = useCallback(async (input: { name: string; color: string; icon: string }) => {
+    const editing = notebookSheet;
+    setNotebookSheet(undefined);
+    if (editing) {
+      await saveNotebook(editing.id, input);
+    } else {
+      const nb = await createNotebook(input);
+      await leaveEditor();
+      setFilter('all');
+      setSection(`nb:${nb.id}`);
+    }
+  }, [notebookSheet, saveNotebook, createNotebook, leaveEditor]);
+
+  const requestDeleteNotebook = useCallback((nb: Notebook) => {
+    const count = listed.filter((e) => notebookOf(e).id === nb.id).length;
+    setConfirm({
+      title: `Delete “${nb.name}”?`,
+      message:
+        count === 0
+          ? `This journal will be deleted from ${THIS_DEVICE} and your other devices.`
+          : `This journal will be deleted, and its ${count === 1 ? 'entry moves' : `${count} entries move`} to Recently Deleted, where ${count === 1 ? 'it' : 'they'} can be recovered for 30 days.`,
+      confirmLabel: 'Delete Journal',
+      action: async () => {
+        if (editingEntry && notebookOf(editingEntry).id === nb.id) await leaveEditor();
+        await removeNotebook(nb.id);
+        if (section === `nb:${nb.id}`) setSection('all');
+        await refresh();
+      },
+    });
+  }, [listed, notebookOf, editingEntry, leaveEditor, removeNotebook, section, refresh]);
+
+  // ─── Suggestions ───────────────────────────────────────────────
+  const startFromPrompt = useCallback(async (prompt: string) => {
+    setSuggestionsOpen(false);
+    await startEntry({ content: `<div><span style="${PROMPT_STYLE}">${escapeHtml(prompt)}</span></div><div><br></div>` });
+  }, [startEntry]);
+
+  const startFromMoment = useCallback(async (moment: MomentPick) => {
+    setSuggestionsOpen(false);
+    // Dated when the first photo was taken, filed and placed like any entry.
+    const first = moment.photos[0];
+    await startEntry({ journal_date: first ? first.takenAt : nowISO(), location: moment.location }, async (entry) => {
+      // Attached before the editor opens: it lays out every attachment the
+      // text doesn't mention yet, in order, then saves.
+      for (const photo of moment.photos) {
+        try {
+          await window.electronAPI.mediaAdd(entry.id, photo.path);
+        } catch (err) {
+          console.error('[suggestions] Could not add photo', err);
+        }
+      }
+    });
+    void refreshMedia();
+  }, [startEntry, refreshMedia]);
+
   // ─── Keyboard ──────────────────────────────────────────────────
-  const sheetOpen = settingsOpen || exportSelection !== null || pendingDelete !== null;
+  const sheetOpen =
+    settingsOpen || suggestionsOpen || notebookSheet !== undefined || exportSelection !== null || confirm !== null;
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // A sheet is modal: nothing behind it should react to shortcuts.
@@ -180,13 +326,13 @@ export default function App() {
         toggleSidebar();
       } else if (key === 'n' && !e.shiftKey) {
         e.preventDefault();
-        void handleNewEntry();
+        handleNewEntry();
       } else if (key === ',') {
         e.preventDefault();
         setSettingsOpen(true);
       } else if (key === 'f' && !editingId) {
         e.preventDefault();
-        if (section === 'insights') setSection('all');
+        if (section === 'insights' || section === 'places') setSection('all');
         requestAnimationFrame(() => searchRef.current?.focus());
       }
     };
@@ -211,40 +357,55 @@ export default function App() {
   }, []);
 
   // ─── Sidebar figures ───────────────────────────────────────────
-  const counts = useMemo(
-    () => ({ all: listed.length, bookmarked: listed.filter((e) => bookmarks.has(e.id)).length }),
-    [listed, bookmarks]
-  );
-  const insights = useMemo(() => sidebarInsights(listed), [listed]);
-  const { cover, photoCount } = useMemo(() => {
-    const dateOf = new Map(listed.map((e) => [e.id, new Date(e.journal_date).getTime()]));
-    let count = 0;
-    let bestImage: { at: number; media: JournalMedia } | null = null;
-    let bestVideo: { at: number; media: JournalMedia } | null = null;
-    for (const [entryId, list] of mediaByEntry) {
-      const at = dateOf.get(entryId);
-      if (at === undefined) continue;
-      count += list.length;
-      for (const media of list) {
-        if (!media.available) continue;
-        if (media.kind === 'image') {
-          if (!bestImage || at > bestImage.at) bestImage = { at, media };
-        } else if (!bestVideo || at > bestVideo.at) {
-          bestVideo = { at, media };
-        }
-      }
+  const counts = useMemo(() => {
+    const byNotebook = new Map<string, number>();
+    for (const e of listed) {
+      const id = entryNotebookId(e, notebookById);
+      byNotebook.set(id, (byNotebook.get(id) ?? 0) + 1);
     }
-    const pick = bestImage ?? bestVideo;
-    const coverPhoto: CoverPhoto | null = pick ? { url: pick.media.url, kind: pick.media.kind } : null;
-    return { cover: showPreviews ? coverPhoto : null, photoCount: count };
-  }, [listed, mediaByEntry, showPreviews]);
+    return { all: listed.length, deleted: deleted.length, byNotebook };
+  }, [listed, deleted, notebookById]);
+  const insights = useMemo(() => sidebarInsights(listed), [listed]);
+  const places = useMemo(
+    () => listed.filter((e) => e.location).map((e) => ({ lat: e.location!.lat, lon: e.location!.lon })),
+    [listed]
+  );
+
+  const timelineEntries = useMemo(() => {
+    if (section === 'deleted') return deleted;
+    if (scopedNotebook) return listed.filter((e) => notebookOf(e).id === scopedNotebook.id);
+    return listed;
+  }, [section, deleted, scopedNotebook, listed, notebookOf]);
+
+  const placesCardMenu = useCallback((id: string, at: { x: number; y: number } | Element) => {
+    const entry = listed.find((e) => e.id === id);
+    if (!entry) return;
+    const isPoint = !(at instanceof Element);
+    const marked = !!entry.bookmarked;
+    setPlacesMenu({
+      anchor: isPoint ? pointRect((at as { x: number; y: number }).x, (at as { x: number; y: number }).y) : rectOf(at as Element),
+      opener: isPoint ? null : (at as Element),
+      items: [
+        { label: 'Edit Entry', icon: <Pencil size={17} />, onSelect: () => { void openEntry(id); } },
+        {
+          label: marked ? 'Remove Bookmark' : 'Bookmark',
+          icon: marked ? <BookmarkFill size={17} /> : <Bookmark size={17} />,
+          onSelect: () => toggleBookmark(id),
+        },
+        { label: 'Export Entry…', icon: <Share size={17} />, onSelect: () => setExportSelection([id]) },
+        { kind: 'separator' },
+        ...moveItems(notebooks, notebookOf(entry).id, (nb) => moveEntry(id, nb)),
+        { label: 'Delete Entry', icon: <Trash size={17} />, destructive: true, onSelect: () => requestDelete(id) },
+      ],
+    });
+  }, [listed, openEntry, toggleBookmark, notebooks, notebookOf, moveEntry, requestDelete]);
 
   if (lockLoading) {
     return <div className="app-splash" />;
   }
 
   const sidebarButton = sidebarCollapsed ? (
-    <button type="button" className="glass-btn" onClick={toggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+\)">
+    <button type="button" className="glass-btn" onClick={toggleSidebar} aria-label="Show sidebar" title={`Show sidebar (${keys('\\')})`}>
       <SidebarLeft size={20} />
     </button>
   ) : null;
@@ -263,6 +424,8 @@ export default function App() {
   // that records it, which would otherwise be a blank frame.)
   if (!everUnlocked && locked) return lockScreen;
 
+  const timelineTitle = scopedNotebook ? scopedNotebook.name : 'All Entries';
+
   return (
     <>
       <div className={`app-shell ${locked ? 'is-locked' : ''}`} inert={locked} aria-hidden={locked}>
@@ -270,16 +433,20 @@ export default function App() {
           collapsed={sidebarCollapsed}
           section={section}
           onSelectSection={(s) => { void selectSection(s); }}
+          notebooks={notebooks}
           counts={counts}
           insights={insights}
-          cover={cover}
-          photoCount={photoCount}
+          places={places}
           sync={syncStatus}
           onToggleSidebar={toggleSidebar}
           onOpenSettings={() => setSettingsOpen(true)}
           onExportAll={openExportAll}
           onLock={() => { void window.electronAPI.lock(); }}
           onSyncNow={() => { void syncStatus.triggerSync(); }}
+          onSuggestions={() => setSuggestionsOpen(true)}
+          onNewNotebook={() => setNotebookSheet(null)}
+          onEditNotebook={(nb) => setNotebookSheet(nb)}
+          onDeleteNotebook={requestDeleteNotebook}
         />
 
         <main className="app-main">
@@ -288,39 +455,69 @@ export default function App() {
               key={editingEntry.id}
               ref={editorRef}
               entry={editingEntry}
-              bookmarked={bookmarks.has(editingEntry.id)}
+              notebook={notebookOf(editingEntry)}
+              notebooks={notebooks}
               autoFocus={autoFocusId.current === editingEntry.id}
               leading={sidebarButton}
               onSave={handleSave}
               onClose={handleEditorClose}
               onToggleBookmark={() => toggleBookmark(editingEntry.id)}
+              onUpdateMeta={(meta) => setMeta(editingEntry.id, meta)}
               onExport={() => setExportSelection([editingEntry.id])}
-              onRequestDelete={() => setPendingDelete(editingEntry.id)}
+              onRequestDelete={() => requestDelete(editingEntry.id)}
               onMediaChanged={() => { void refreshMedia(); }}
             />
           ) : section === 'insights' ? (
-            <InsightsView entries={listed} mediaByEntry={mediaByEntry} leading={sidebarButton} onOpen={openEntry} />
+            <InsightsView entries={listed} mediaByEntry={mediaByEntry} leading={sidebarButton} onOpen={(id) => { void openEntry(id); }} />
+          ) : section === 'places' ? (
+            <PlacesView
+              entries={listed}
+              mediaByEntry={mediaByEntry}
+              notebookOf={notebookOf}
+              showPreviews={showPreviews}
+              leading={sidebarButton}
+              onOpen={(id) => { void openEntry(id); }}
+              onMenu={placesCardMenu}
+            />
           ) : (
             <EntryTimeline
-              entries={listed}
-              collection={section}
-              onSelectCollection={(c) => setSection(c)}
+              mode={section === 'deleted' ? 'deleted' : 'entries'}
+              entries={timelineEntries}
+              title={timelineTitle}
+              filter={filter}
+              onFilterChange={setFilter}
               mediaByEntry={mediaByEntry}
-              bookmarks={bookmarks}
+              notebooks={notebooks}
+              notebookOf={notebookOf}
               showPreviews={showPreviews}
               query={query}
               onQueryChange={setQuery}
               searchRef={searchRef}
               leading={sidebarButton}
               scrollMemory={timelineScroll}
-              onOpen={openEntry}
-              onNew={() => { void handleNewEntry(); }}
+              listKey={`${section}|${filter}`}
+              onOpen={(id) => { void openEntry(id); }}
+              onNew={handleNewEntry}
+              onSuggestions={() => setSuggestionsOpen(true)}
               onToggleBookmark={toggleBookmark}
+              onMove={moveEntry}
               onExport={(ids) => setExportSelection(ids)}
-              onDelete={(id) => setPendingDelete(id)}
+              onDelete={requestDelete}
+              onRestore={(ids) => { void restoreEntries(ids); }}
+              onPurge={purgeEntries}
             />
           )}
         </main>
+
+        {placesMenu && (
+          <Menu
+            anchor={placesMenu.anchor}
+            placement="bottom-end"
+            items={placesMenu.items}
+            onClose={() => setPlacesMenu(null)}
+            ignore={placesMenu.opener}
+          />
+        )}
 
         {settingsOpen && (
           <Settings
@@ -329,6 +526,8 @@ export default function App() {
             onAppearanceChange={(m) => { void setAppearance(m); }}
             showPreviews={showPreviews}
             onShowPreviewsChange={(v) => setPreviewsSetting(v ? 'true' : 'false')}
+            photoSuggestions={photoSuggestions}
+            onPhotoSuggestionsChange={(v) => setPhotoSuggestSetting(v ? 'true' : 'false')}
             syncStatus={syncStatus}
             onExport={() => {
               setSettingsOpen(false);
@@ -338,18 +537,49 @@ export default function App() {
           />
         )}
 
+        {suggestionsOpen && (
+          <SuggestionsSheet
+            entries={listed}
+            photosEnabled={photoSuggestions}
+            onEnablePhotos={() => setPhotoSuggestSetting('true')}
+            onPrompt={(p) => { void startFromPrompt(p); }}
+            onMoment={(m) => { void startFromMoment(m); }}
+            onOpenEntry={(id) => {
+              setSuggestionsOpen(false);
+              void openEntry(id);
+            }}
+            onBlank={() => {
+              setSuggestionsOpen(false);
+              handleNewEntry();
+            }}
+            onClose={() => setSuggestionsOpen(false)}
+          />
+        )}
+
+        {notebookSheet !== undefined && (
+          <NotebookSheet
+            notebook={notebookSheet}
+            onSave={(input) => { void saveNotebookSheet(input); }}
+            onClose={() => setNotebookSheet(undefined)}
+          />
+        )}
+
         {exportSelection && (
           <ExportPanel entries={listed} initialSelection={exportSelection} onClose={() => setExportSelection(null)} />
         )}
 
-        {pendingDelete && (
+        {confirm && (
           <ConfirmDialog
-            title="Delete Entry?"
-            message="This entry will be deleted from this PC, and from your other devices when they next sync. This can’t be undone."
-            confirmLabel="Delete"
+            title={confirm.title}
+            message={confirm.message}
+            confirmLabel={confirm.confirmLabel}
             destructive
-            onConfirm={() => { void confirmDelete(); }}
-            onCancel={() => setPendingDelete(null)}
+            onConfirm={() => {
+              const action = confirm.action;
+              setConfirm(null);
+              void action();
+            }}
+            onCancel={() => setConfirm(null)}
           />
         )}
       </div>

@@ -1,7 +1,7 @@
 {
   "name": "custom-journal-windows",
   "productName": "Journal",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Journal — Windows Desktop App",
   "main": "dist/main/index.js",
   "type": "module",

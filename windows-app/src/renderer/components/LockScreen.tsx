@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { AppIconTile, ArrowRight, FaceId, LockFill } from './Icons';
+import { AppIconTile, ArrowRight, FaceId, Fingerprint, LockFill } from './Icons';
 import '../styles/lock.css';
+import { BIOMETRIC_NAME, IS_MAC, LOCK_KEYS, THIS_DEVICE } from '../lib/platform';
 
 interface LockScreenProps {
   hasPin: boolean;
@@ -50,7 +51,7 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
     try {
       const ok = await onBiometric();
       if (!ok) {
-        setError('Windows Hello was cancelled. Enter your password or try again.');
+        setError(`${BIOMETRIC_NAME} was cancelled. Enter your password or try again.`);
         focusInput();
       }
     } finally {
@@ -183,16 +184,16 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
 
         {hasPin && bioAvailable && (
           <button type="button" className="lock-bio" onClick={handleBiometric} disabled={bioBusy}>
-            <FaceId size={19} />
-            {bioBusy ? 'Waiting for Windows Hello…' : 'Unlock with Windows Hello'}
+            {IS_MAC ? <Fingerprint size={19} /> : <FaceId size={19} />}
+            {bioBusy ? `Waiting for ${BIOMETRIC_NAME}…` : `Unlock with ${BIOMETRIC_NAME}`}
           </button>
         )}
       </div>
 
       <p className="lock-footnote">
         {hasPin
-          ? 'Journal locks when you leave the window. Press Alt+L to lock it yourself.'
-          : 'Your password stays on this PC — it’s never sent anywhere.'}
+          ? `Journal locks when you leave the window. Press ${LOCK_KEYS} to lock it yourself.`
+          : `Your password stays on ${THIS_DEVICE} — it’s never sent anywhere.`}
       </p>
     </div>
   );

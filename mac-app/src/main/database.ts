@@ -4,7 +4,17 @@ import fs from 'node:fs';
 import { app } from 'electron';
 import { v4 as uuidv4 } from 'uuid';
 import * as mediaStore from './mediaStore.js';
-import type { JournalEntry, JournalMedia, MediaKind, MediaRecord } from '../shared/types.js';
+import {
+  DEFAULT_NOTEBOOK_ID,
+  type EntryLocation,
+  type JournalEntry,
+  type JournalMedia,
+  type MediaKind,
+  type MediaRecord,
+  type NewEntryInput,
+  type Notebook,
+  type NotebookInput,
+} from '../shared/types.js';
 
 // ─── Database Setup ──────────────────────────────────────────
 
@@ -31,7 +41,22 @@ db.exec(`
     updated_at TEXT NOT NULL,
     deleted INTEGER NOT NULL DEFAULT 0,
     synced INTEGER NOT NULL DEFAULT 0,
-    last_synced_at TEXT
+    last_synced_at TEXT,
+    notebook_id TEXT,
+    bookmarked INTEGER NOT NULL DEFAULT 0,
+    location TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS notebooks (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT 'purple',
+    icon TEXT NOT NULL DEFAULT 'book',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    synced INTEGER NOT NULL DEFAULT 0
   );
 
   CREATE TABLE IF NOT EXISTS app_config (
@@ -89,7 +114,111 @@ db.exec(`
   db.exec('CREATE INDEX IF NOT EXISTS idx_images_synced ON journal_images(synced)');
 }
 
+// ─── Backups ─────────────────────────────────────────────────
+// Taken before any migration that changes the shape of a table that already
+// holds entries. VACUUM INTO writes a complete, consistent copy of the
+// database through SQLite itself (WAL included), so the copy opens on its own.
+// It's synchronous, which a migration at startup needs.
+const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
+
+function backupDatabase(reason: string): string | null {
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const target = path.join(BACKUP_DIR, `local_journals-before-${reason}-${stamp}.db`);
+    db.prepare('VACUUM INTO ?').run(target);
+    console.log(`[database] Backup written to ${target}`);
+    return target;
+  } catch (err) {
+    // A migration that can't be backed up must not run: better to start
+    // without the new features than to change the only copy of the journal.
+    console.error('[database] Backup failed:', err);
+    return null;
+  }
+}
+
+// ─── Migration: journals, bookmarks and places (protocol v3) ─
+// Three columns on every entry, all additive: nothing already stored is
+// rewritten. An existing journal is backed up first.
+//   notebook_id — which journal it's filed in (NULL = the default Journal)
+//   bookmarked  — 0/1, now synced (it used to be a local list in app_config)
+//   location    — JSON EntryLocation, or NULL
+let journalColumnsReady = true;
+{
+  const cols = (db.prepare('PRAGMA table_info(journals)').all() as { name: string }[]).map((c) => c.name);
+  const missing = ['notebook_id', 'bookmarked', 'location'].filter((c) => !cols.includes(c));
+  if (missing.length > 0) {
+    const { n } = db.prepare('SELECT COUNT(*) AS n FROM journals').get() as { n: number };
+    const backedUp = n === 0 || backupDatabase('journals-and-places') !== null;
+    if (backedUp) {
+      db.transaction(() => {
+        if (missing.includes('notebook_id')) db.exec('ALTER TABLE journals ADD COLUMN notebook_id TEXT');
+        if (missing.includes('bookmarked')) db.exec('ALTER TABLE journals ADD COLUMN bookmarked INTEGER NOT NULL DEFAULT 0');
+        if (missing.includes('location')) db.exec('ALTER TABLE journals ADD COLUMN location TEXT');
+      })();
+      console.log(`[database] Added ${missing.join(', ')} to journals`);
+    } else {
+      journalColumnsReady = false;
+    }
+  }
+  if (journalColumnsReady) {
+    db.exec('CREATE INDEX IF NOT EXISTS idx_journals_notebook ON journals(notebook_id)');
+  }
+}
+
+if (!journalColumnsReady) {
+  // Without the columns every query below would fail; refuse loudly rather
+  // than limp along.
+  throw new Error('Journal could not back up its database before upgrading it, so it did not upgrade it.');
+}
+
+// The default journal exists on every device under the same id, stamped with
+// the epoch so that a rename made anywhere wins over this placeholder. It's
+// marked synced: each device creates its own, so there's nothing to send until
+// someone changes it.
+const EPOCH = '1970-01-01T00:00:00.000Z';
+db.prepare(
+  `INSERT OR IGNORE INTO notebooks (id, name, color, icon, sort_order, created_at, updated_at, deleted, synced)
+   VALUES (?, 'Journal', 'purple', 'butterfly', 0, ?, ?, 0, 1)`
+).run(DEFAULT_NOTEBOOK_ID, EPOCH, EPOCH);
+
+// ─── Migration: local bookmarks → the entries themselves ─────
+// Version 1.1 kept bookmarks as a JSON list of ids in app_config. Each one is
+// copied onto its entry and queued to sync. The entry's clock moves forward by
+// a single millisecond — enough for the server to take this copy over an
+// identical older one, never enough to beat a real edit made on another device.
+{
+  const row = db.prepare("SELECT value FROM app_config WHERE key = 'bookmarks'").get() as { value: string } | undefined;
+  if (row) {
+    let ids: string[] = [];
+    try {
+      const parsed: unknown = JSON.parse(row.value);
+      if (Array.isArray(parsed)) ids = parsed.filter((x): x is string => typeof x === 'string');
+    } catch {
+      /* unreadable list: nothing to carry over */
+    }
+    const mark = db.prepare(
+      'UPDATE journals SET bookmarked = 1, synced = 0, updated_at = ? WHERE id = ? AND bookmarked = 0'
+    );
+    const read = db.prepare('SELECT updated_at FROM journals WHERE id = ?');
+    db.transaction(() => {
+      for (const id of ids) {
+        const entry = read.get(id) as { updated_at: string } | undefined;
+        if (entry) mark.run(nudge(entry.updated_at), id);
+      }
+      db.prepare("DELETE FROM app_config WHERE key = 'bookmarks'").run();
+    })();
+    if (ids.length > 0) console.log(`[database] Moved ${ids.length} bookmark(s) onto their entries`);
+  }
+}
+
 console.log(`[database] Local DB initialized at ${DB_PATH}`);
+
+/** One millisecond later than `iso` — see the bookmark migration above. */
+function nudge(iso: string): string {
+  const t = new Date(iso).getTime();
+  return new Date((Number.isFinite(t) ? t : Date.now()) + 1).toISOString();
+}
 
 // ─── Journal Row Type ────────────────────────────────────────
 
@@ -103,6 +232,40 @@ interface JournalRow {
   deleted: number;
   synced: number;
   last_synced_at: string | null;
+  notebook_id: string | null;
+  bookmarked: number;
+  location: string | null;
+}
+
+/** A stored location, or null if it's missing or not something we wrote. */
+function parseLocation(raw: string | null): EntryLocation | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<EntryLocation>;
+    if (typeof v.lat !== 'number' || typeof v.lon !== 'number' || !Number.isFinite(v.lat) || !Number.isFinite(v.lon)) {
+      return null;
+    }
+    return {
+      name: typeof v.name === 'string' ? v.name : '',
+      detail: typeof v.detail === 'string' ? v.detail : '',
+      lat: v.lat,
+      lon: v.lon,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Only well-formed locations are stored; anything else clears it. */
+function encodeLocation(loc: EntryLocation | null | undefined): string | null {
+  if (!loc || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lon)) return null;
+  if (Math.abs(loc.lat) > 90 || Math.abs(loc.lon) > 180) return null;
+  return JSON.stringify({
+    name: String(loc.name ?? '').slice(0, 200),
+    detail: String(loc.detail ?? '').slice(0, 200),
+    lat: Math.round(loc.lat * 1e6) / 1e6,
+    lon: Math.round(loc.lon * 1e6) / 1e6,
+  });
 }
 
 function rowToEntry(row: JournalRow): JournalEntry {
@@ -114,6 +277,9 @@ function rowToEntry(row: JournalRow): JournalEntry {
     created_at: row.created_at,
     updated_at: row.updated_at,
     deleted: row.deleted === 1,
+    notebook_id: row.notebook_id ?? null,
+    bookmarked: row.bookmarked === 1,
+    location: parseLocation(row.location),
   };
 }
 
@@ -131,20 +297,23 @@ export function getJournalById(id: string): JournalEntry | null {
   return row ? rowToEntry(row) : null;
 }
 
-export function createJournal(entry: {
-  title: string;
-  content: string;
-  journal_date: string;
-}): JournalEntry {
+export function createJournal(entry: NewEntryInput): JournalEntry {
   const id = uuidv4();
   const now = new Date().toISOString();
+  const notebook = normalizeNotebookId(entry.notebook_id);
 
   db.prepare(
-    `INSERT INTO journals (id, title, content, journal_date, created_at, updated_at, synced)
-     VALUES (?, ?, ?, ?, ?, ?, 0)`
-  ).run(id, entry.title, entry.content, entry.journal_date, now, now);
+    `INSERT INTO journals (id, title, content, journal_date, created_at, updated_at, synced, notebook_id, location)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
+  ).run(id, entry.title, entry.content, entry.journal_date, now, now, notebook, encodeLocation(entry.location));
 
   return getJournalById(id)!;
+}
+
+/** The default journal is stored as NULL, so entries made by older apps and new ones agree. */
+function normalizeNotebookId(id: string | null | undefined): string | null {
+  if (!id || id === DEFAULT_NOTEBOOK_ID) return null;
+  return id;
 }
 
 export function updateJournal(id: string, updates: Partial<JournalEntry>): JournalEntry {
@@ -156,20 +325,244 @@ export function updateJournal(id: string, updates: Partial<JournalEntry>): Journ
   const content = updates.content ?? existing.content;
   const journal_date = updates.journal_date ?? existing.journal_date;
   const updated_at = updates.updated_at ?? now;
+  // `undefined` leaves a field alone; `null` (notebook, location) clears it.
+  const notebook_id = updates.notebook_id !== undefined ? normalizeNotebookId(updates.notebook_id) : existing.notebook_id;
+  const bookmarked = updates.bookmarked !== undefined ? (updates.bookmarked ? 1 : 0) : existing.bookmarked;
+  const location = updates.location !== undefined ? encodeLocation(updates.location) : existing.location;
 
   db.prepare(
-    `UPDATE journals SET title = ?, content = ?, journal_date = ?, updated_at = ?, synced = 0
+    `UPDATE journals SET title = ?, content = ?, journal_date = ?, updated_at = ?, synced = 0,
+       notebook_id = ?, bookmarked = ?, location = ?
      WHERE id = ?`
-  ).run(title, content, journal_date, updated_at, id);
+  ).run(title, content, journal_date, updated_at, notebook_id, bookmarked, location, id);
 
   return getJournalById(id)!;
 }
 
+/**
+ * Move an entry to Recently Deleted. It becomes a tombstone that still holds
+ * its words and photos, so it can be recovered for RECENTLY_DELETED_DAYS; the
+ * tombstone's updated_at is the moment of deletion, on whichever device it
+ * happened.
+ */
 export function deleteJournal(id: string): void {
   const now = new Date().toISOString();
   db.prepare(
     'UPDATE journals SET deleted = 1, updated_at = ?, synced = 0 WHERE id = ?'
   ).run(now, id);
+}
+
+// ─── Recently Deleted ────────────────────────────────────────
+
+export const RECENTLY_DELETED_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Recently Deleted only manages deletions made once it existed. Tombstones
+ * from before it are left exactly as they were: the old app called them
+ * permanent, and nothing here rewrites them.
+ */
+const RD_SINCE_KEY = 'recently_deleted_since';
+if (!getConfigRaw(RD_SINCE_KEY)) {
+  db.prepare('INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)').run(RD_SINCE_KEY, new Date().toISOString());
+}
+
+function getConfigRaw(key: string): string | null {
+  const row = db.prepare('SELECT value FROM app_config WHERE key = ?').get(key) as { value: string } | undefined;
+  return row?.value ?? null;
+}
+
+/** Tombstones that still hold something, deleted within the last 30 days. */
+export function getDeletedJournals(): JournalEntry[] {
+  const cutoff = new Date(Date.now() - RECENTLY_DELETED_DAYS * DAY_MS).toISOString();
+  const rows = db.prepare(
+    `SELECT * FROM journals
+      WHERE deleted = 1 AND (title != '' OR content != '') AND updated_at >= ?
+      ORDER BY updated_at DESC`
+  ).all(cutoff) as JournalRow[];
+  return rows.map(rowToEntry);
+}
+
+/** Back from Recently Deleted, into its journal — or the default one if that journal is gone. */
+export function restoreJournal(id: string): JournalEntry | null {
+  const row = db.prepare('SELECT * FROM journals WHERE id = ?').get(id) as JournalRow | undefined;
+  if (!row || row.deleted !== 1) return row ? rowToEntry(row) : null;
+  let notebook = row.notebook_id;
+  if (notebook) {
+    const nb = db.prepare('SELECT deleted FROM notebooks WHERE id = ?').get(notebook) as { deleted: number } | undefined;
+    if (!nb || nb.deleted === 1) notebook = null;
+  }
+  db.prepare(
+    'UPDATE journals SET deleted = 0, notebook_id = ?, updated_at = ?, synced = 0 WHERE id = ?'
+  ).run(notebook, new Date().toISOString(), id);
+  return getJournalById(id);
+}
+
+/**
+ * Delete for good. The tombstone stays (it's how the deletion reaches other
+ * devices) but everything in it is wiped, and so are its photos and videos —
+ * here, on the server, and on every device that syncs.
+ */
+export function purgeJournal(id: string): void {
+  const now = new Date().toISOString();
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE journals SET deleted = 1, title = '', content = '', location = NULL, bookmarked = 0,
+         updated_at = ?, synced = 0
+       WHERE id = ?`
+    ).run(now, id);
+  })();
+  const media = db.prepare('SELECT id FROM journal_media WHERE journal_id = ? AND deleted = 0').all(id) as { id: string }[];
+  for (const m of media) deleteMedia(m.id);
+}
+
+/** Entries deleted more than 30 days ago (since Recently Deleted existed) are purged. */
+export function purgeExpiredDeletions(): number {
+  const since = getConfigRaw(RD_SINCE_KEY) ?? new Date().toISOString();
+  const cutoff = new Date(Date.now() - RECENTLY_DELETED_DAYS * DAY_MS).toISOString();
+  const rows = db.prepare(
+    `SELECT id FROM journals
+      WHERE deleted = 1 AND (title != '' OR content != '') AND updated_at < ? AND updated_at >= ?`
+  ).all(cutoff, since) as { id: string }[];
+  for (const r of rows) purgeJournal(r.id);
+  if (rows.length > 0) console.log(`[database] Permanently deleted ${rows.length} entr${rows.length === 1 ? 'y' : 'ies'} after ${RECENTLY_DELETED_DAYS} days`);
+  return rows.length;
+}
+
+// ─── Journals (notebooks) ────────────────────────────────────
+
+interface NotebookRow {
+  id: string;
+  name: string;
+  color: string;
+  icon: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted: number;
+  synced: number;
+}
+
+function rowToNotebook(row: NotebookRow): Notebook {
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    icon: row.icon,
+    sort_order: row.sort_order,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    deleted: row.deleted === 1,
+  };
+}
+
+function cleanNotebookInput(input: NotebookInput): NotebookInput {
+  const short = (v: unknown, max: number, fallback: string) => {
+    const t = typeof v === 'string' ? v.trim().slice(0, max) : '';
+    return t || fallback;
+  };
+  return {
+    name: short(input?.name, 80, 'Journal'),
+    color: short(input?.color, 32, 'purple'),
+    icon: short(input?.icon, 32, 'book'),
+  };
+}
+
+/** Live journals, the default one first, then in the order they were made. */
+export function getNotebooks(): Notebook[] {
+  const rows = db.prepare(
+    'SELECT * FROM notebooks WHERE deleted = 0 ORDER BY (id = ?) DESC, sort_order ASC, created_at ASC'
+  ).all(DEFAULT_NOTEBOOK_ID) as NotebookRow[];
+  return rows.map(rowToNotebook);
+}
+
+export function createNotebook(input: NotebookInput): Notebook {
+  const { name, color, icon } = cleanNotebookInput(input);
+  const id = uuidv4();
+  const now = new Date().toISOString();
+  const { next } = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM notebooks').get() as { next: number };
+  db.prepare(
+    `INSERT INTO notebooks (id, name, color, icon, sort_order, created_at, updated_at, deleted, synced)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)`
+  ).run(id, name, color, icon, next, now, now);
+  return rowToNotebook(db.prepare('SELECT * FROM notebooks WHERE id = ?').get(id) as NotebookRow);
+}
+
+export function updateNotebook(id: string, input: NotebookInput): Notebook {
+  const existing = db.prepare('SELECT * FROM notebooks WHERE id = ?').get(id) as NotebookRow | undefined;
+  if (!existing || existing.deleted === 1) throw new Error(`Journal ${id} not found`);
+  const { name, color, icon } = cleanNotebookInput(input);
+  db.prepare(
+    'UPDATE notebooks SET name = ?, color = ?, icon = ?, updated_at = ?, synced = 0 WHERE id = ?'
+  ).run(name, color, icon, new Date().toISOString(), id);
+  return rowToNotebook(db.prepare('SELECT * FROM notebooks WHERE id = ?').get(id) as NotebookRow);
+}
+
+/**
+ * Delete a journal: its entries move to Recently Deleted (recoverable for 30
+ * days, into the default journal), and the journal itself becomes a tombstone.
+ * The default journal can't be deleted — it's where unfiled entries live.
+ */
+export function deleteNotebook(id: string): void {
+  if (id === DEFAULT_NOTEBOOK_ID) throw new Error('The default journal can’t be deleted');
+  const now = new Date().toISOString();
+  db.transaction(() => {
+    db.prepare(
+      'UPDATE journals SET deleted = 1, updated_at = ?, synced = 0 WHERE notebook_id = ? AND deleted = 0'
+    ).run(now, id);
+    db.prepare('UPDATE notebooks SET deleted = 1, updated_at = ?, synced = 0 WHERE id = ?').run(now, id);
+  })();
+}
+
+export function getPendingNotebooks(): Notebook[] {
+  const rows = db.prepare('SELECT * FROM notebooks WHERE synced = 0').all() as NotebookRow[];
+  return rows.map(rowToNotebook);
+}
+
+export function markNotebooksSynced(sent: { id: string; updated_at: string }[]): void {
+  const stmt = db.prepare('UPDATE notebooks SET synced = 1 WHERE id = ? AND updated_at = ?');
+  db.transaction(() => {
+    for (const n of sent) stmt.run(n.id, n.updated_at);
+  })();
+}
+
+/** Last write wins, as for entries. */
+export function upsertNotebookFromServer(nb: Notebook): void {
+  const existing = db.prepare('SELECT updated_at, synced FROM notebooks WHERE id = ?').get(nb.id) as
+    | { updated_at: string; synced: number }
+    | undefined;
+  if (existing && existing.synced === 0 && new Date(existing.updated_at).getTime() > new Date(nb.updated_at).getTime()) {
+    return; // a newer local change is on its way up
+  }
+  const { name, color, icon } = cleanNotebookInput(nb);
+  db.prepare(
+    `INSERT INTO notebooks (id, name, color, icon, sort_order, created_at, updated_at, deleted, synced)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name, color = excluded.color, icon = excluded.icon,
+       sort_order = excluded.sort_order, created_at = excluded.created_at, updated_at = excluded.updated_at,
+       deleted = excluded.deleted, synced = 1`
+  ).run(nb.id, name, color, icon, Number.isFinite(nb.sort_order) ? nb.sort_order : 0, nb.created_at, nb.updated_at, nb.deleted ? 1 : 0);
+}
+
+/**
+ * The server has just been upgraded to v3. While it was older it threw away
+ * every journal, bookmark and place it was sent, so send them again: journals
+ * as they are (the server has none of them), and each entry carrying any of
+ * the three nudged one millisecond forward so it beats the server's copy.
+ */
+export function requeueMetadataForUpgradedServer(): number {
+  let count = 0;
+  db.transaction(() => {
+    db.prepare('UPDATE notebooks SET synced = 0 WHERE id != ? OR updated_at != ?').run(DEFAULT_NOTEBOOK_ID, EPOCH);
+    const rows = db.prepare(
+      `SELECT id, updated_at FROM journals
+        WHERE notebook_id IS NOT NULL OR bookmarked = 1 OR location IS NOT NULL`
+    ).all() as { id: string; updated_at: string }[];
+    const stmt = db.prepare('UPDATE journals SET updated_at = ?, synced = 0 WHERE id = ?');
+    for (const r of rows) stmt.run(nudge(r.updated_at), r.id);
+    count = rows.length;
+  })();
+  return count;
 }
 
 // ─── Sync Helpers ────────────────────────────────────────────
@@ -187,36 +580,53 @@ export function getPendingSyncCount(): number {
 }
 
 export function upsertFromServer(entry: JournalEntry): void {
-  const existing = db.prepare('SELECT id FROM journals WHERE id = ?').get(entry.id);
+  const existing = db.prepare('SELECT * FROM journals WHERE id = ?').get(entry.id) as JournalRow | undefined;
   const now = new Date().toISOString();
+
+  // A field the server didn't send (it predates v3) keeps the value here:
+  // an old server must never be able to unfile, unbookmark or unplace an entry.
+  const notebook_id =
+    entry.notebook_id !== undefined ? normalizeNotebookId(entry.notebook_id) : existing?.notebook_id ?? null;
+  const bookmarked =
+    entry.bookmarked !== undefined ? (entry.bookmarked ? 1 : 0) : existing?.bookmarked ?? 0;
+  const location = entry.location !== undefined ? encodeLocation(entry.location) : existing?.location ?? null;
 
   if (existing) {
     db.prepare(
       `UPDATE journals SET title = ?, content = ?, journal_date = ?,
-       created_at = ?, updated_at = ?, deleted = ?, synced = 1, last_synced_at = ?
+       created_at = ?, updated_at = ?, deleted = ?, synced = 1, last_synced_at = ?,
+       notebook_id = ?, bookmarked = ?, location = ?
        WHERE id = ?`
     ).run(
       entry.title, entry.content, entry.journal_date,
       entry.created_at, entry.updated_at, entry.deleted ? 1 : 0, now,
+      notebook_id, bookmarked, location,
       entry.id
     );
   } else {
     db.prepare(
-      `INSERT INTO journals (id, title, content, journal_date, created_at, updated_at, deleted, synced, last_synced_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`
+      `INSERT INTO journals (id, title, content, journal_date, created_at, updated_at, deleted, synced, last_synced_at,
+         notebook_id, bookmarked, location)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
     ).run(
       entry.id, entry.title, entry.content, entry.journal_date,
-      entry.created_at, entry.updated_at, entry.deleted ? 1 : 0, now
+      entry.created_at, entry.updated_at, entry.deleted ? 1 : 0, now,
+      notebook_id, bookmarked, location
     );
   }
 }
 
-export function markEntriesSynced(ids: string[]): void {
+/**
+ * Mark the versions that were sent as synced — and only those. An entry saved
+ * again while the request was in flight has a newer updated_at, so it stays
+ * pending and goes up with the next sync instead of being silently skipped.
+ */
+export function markEntriesSynced(sent: { id: string; updated_at: string }[]): void {
   const now = new Date().toISOString();
-  const stmt = db.prepare('UPDATE journals SET synced = 1, last_synced_at = ? WHERE id = ?');
+  const stmt = db.prepare('UPDATE journals SET synced = 1, last_synced_at = ? WHERE id = ? AND updated_at = ?');
   const transaction = db.transaction(() => {
-    for (const id of ids) {
-      stmt.run(now, id);
+    for (const e of sent) {
+      stmt.run(now, e.id, e.updated_at);
     }
   });
   transaction();
@@ -284,6 +694,13 @@ export function addMedia(journalId: string, imported: mediaStore.ImportedMedia):
   return rowToJournalMedia(getMediaRow(imported.id)!);
 }
 
+/** Where a fully-downloaded attachment's bytes are, or null. */
+export function mediaFilePath(id: string): string | null {
+  const row = getMediaRow(id);
+  if (!row || row.deleted === 1 || !mediaStore.hasComplete(id)) return null;
+  return mediaStore.finalPath(id);
+}
+
 export function getMediaRow(id: string): MediaRow | null {
   return (db.prepare('SELECT * FROM journal_media WHERE id = ?').get(id) as MediaRow | undefined) ?? null;
 }
@@ -292,6 +709,14 @@ export function getMedia(journalId: string): JournalMedia[] {
   const rows = db.prepare(
     'SELECT * FROM journal_media WHERE journal_id = ? AND deleted = 0 ORDER BY created_at ASC'
   ).all(journalId) as MediaRow[];
+  return rows.map(rowToJournalMedia);
+}
+
+/** Every live attachment, for the photo collages on the entry cards. Read-only. */
+export function getAllMedia(): JournalMedia[] {
+  const rows = db.prepare(
+    'SELECT * FROM journal_media WHERE deleted = 0 ORDER BY created_at ASC'
+  ).all() as MediaRow[];
   return rows.map(rowToJournalMedia);
 }
 
@@ -315,10 +740,11 @@ export function getPendingSyncMedia(): MediaRecord[] {
   return rows.map(rowToRecord);
 }
 
-export function markMediaSynced(ids: string[]): void {
-  const stmt = db.prepare('UPDATE journal_media SET synced = 1 WHERE id = ?');
+/** As markEntriesSynced: a record changed mid-request stays pending. */
+export function markMediaSynced(sent: { id: string; updated_at: string }[]): void {
+  const stmt = db.prepare('UPDATE journal_media SET synced = 1 WHERE id = ? AND updated_at = ?');
   const transaction = db.transaction(() => {
-    for (const id of ids) stmt.run(id);
+    for (const m of sent) stmt.run(m.id, m.updated_at);
   });
   transaction();
 }

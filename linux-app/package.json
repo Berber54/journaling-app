@@ -1,7 +1,7 @@
 {
   "name": "custom-journal-linux",
   "productName": "Journal",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Journal — Linux Desktop App",
   "main": "dist/main/index.js",
   "homepage": "https://github.com/Berber54/journaling-app",

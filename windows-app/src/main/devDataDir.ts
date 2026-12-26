@@ -14,4 +14,8 @@ import path from 'node:path';
 const override = process.env.JOURNAL_USER_DATA;
 if (override) {
   app.setPath('userData', path.resolve(override));
+  // A stand-in Pictures folder for photo suggestions, so a test run never
+  // looks through the real one. Only honoured alongside JOURNAL_USER_DATA.
+  const pictures = process.env.JOURNAL_PICTURES;
+  if (pictures) app.setPath('pictures', path.resolve(pictures));
 }

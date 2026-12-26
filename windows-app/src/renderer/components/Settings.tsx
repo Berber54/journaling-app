@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { SyncStatus } from '../../shared/types';
 import { APPEARANCE_OPTIONS, type AppearanceMode } from '../../shared/themes';
 import { Sheet } from './Sheet';
+import { APP_EDITION, BIOMETRIC_DETAIL, BIOMETRIC_NAME, LOCK_KEYS, SYSTEM_APPEARANCE_OWNER, THIS_DEVICE } from '../lib/platform';
 
 interface SettingsProps {
   onClose: () => void;
@@ -9,6 +10,9 @@ interface SettingsProps {
   onAppearanceChange: (mode: AppearanceMode) => void;
   showPreviews: boolean;
   onShowPreviewsChange: (show: boolean) => void;
+  /** Suggestions may look through the Pictures folder. */
+  photoSuggestions: boolean;
+  onPhotoSuggestionsChange: (on: boolean) => void;
   syncStatus: SyncStatus & { triggerSync: () => Promise<unknown> };
   /** Open the export sheet with every entry ticked. */
   onExport: () => void;
@@ -47,6 +51,8 @@ export default function Settings({
   appearance,
   onAppearanceChange,
   showPreviews,
+  photoSuggestions,
+  onPhotoSuggestionsChange,
   onShowPreviewsChange,
   syncStatus,
   onExport,
@@ -173,7 +179,7 @@ export default function Settings({
             </div>
           </div>
         </div>
-        <p className="form-footnote">Automatic follows Windows’ light or dark mode. Saved on this PC only.</p>
+        <p className="form-footnote">Automatic follows {SYSTEM_APPEARANCE_OWNER} light or dark mode. Saved on {THIS_DEVICE} only.</p>
       </section>
 
       {/* Entries */}
@@ -189,6 +195,24 @@ export default function Settings({
           </div>
         </div>
         <p className="form-footnote">Turn this off to list only titles and dates — handy if someone might glance at your screen.</p>
+      </section>
+
+      {/* Suggestions */}
+      <section className="form-section">
+        <h3 className="form-section-title">Suggestions</h3>
+        <div className="form-group">
+          <div className="form-row">
+            <span className="form-row-label">
+              Suggest From Photos
+              <small>Recent days in your Pictures folder</small>
+            </span>
+            <Switch on={photoSuggestions} onChange={onPhotoSuggestionsChange} label="Suggest from photos" />
+          </div>
+        </div>
+        <p className="form-footnote">
+          Photos are read on {THIS_DEVICE} only, and nothing is copied into Journal until you pick a day. Writing prompts are
+          chosen here too — nothing you write is sent anywhere to make them.
+        </p>
       </section>
 
       {/* Lock */}
@@ -214,10 +238,10 @@ export default function Settings({
           {bioOsAvailable && (
             <div className="form-row">
               <span className="form-row-label">
-                Windows Hello
-                <small>Unlock with your face, fingerprint or PIN</small>
+                {BIOMETRIC_NAME}
+                <small>{BIOMETRIC_DETAIL}</small>
               </span>
-              <Switch on={bioEnabled} onChange={toggleBiometric} label="Windows Hello" />
+              <Switch on={bioEnabled} onChange={toggleBiometric} label={BIOMETRIC_NAME} />
             </div>
           )}
           {!changingPassword ? (
@@ -286,13 +310,19 @@ export default function Settings({
         {pinStatus === 'short' && <p className="form-footnote is-error">The new password needs at least {MIN_PASSWORD_LENGTH} characters.</p>}
         {pinStatus === 'mismatch' && <p className="form-footnote is-error">The new passwords don’t match.</p>}
         {(pinStatus === 'idle' || pinStatus === 'busy') && (
-          <p className="form-footnote">Press Alt+L at any time to lock Journal straight away.</p>
+          <p className="form-footnote">Press {LOCK_KEYS} at any time to lock Journal straight away.</p>
         )}
       </section>
 
       {/* Sync */}
       <section className="form-section">
         <h3 className="form-section-title">Sync</h3>
+        {syncStatus.serverOutdated && (
+          <p className="form-notice" role="status">
+            Your server is running an older version. Entries and photos still sync, but journals, bookmarks and places
+            will only reach your other devices once the server is updated.
+          </p>
+        )}
         <div className="form-group">
           <label className="form-row">
             <span className="form-row-label">Server</span>
@@ -390,7 +420,7 @@ export default function Settings({
         </div>
         <p className="form-footnote">
           Save entries as Markdown, plain text or JSON — to keep a readable copy, move to another app, or hand to an AI
-          tool of your choosing. Files are written straight from this PC; nothing is uploaded.
+          tool of your choosing. Files are written straight from {THIS_DEVICE}; nothing is uploaded.
         </p>
       </section>
 
@@ -399,10 +429,14 @@ export default function Settings({
         <h3 className="form-section-title">About</h3>
         <div className="form-group">
           <div className="form-row">
-            <span className="form-row-label">Journal for Windows</span>
+            <span className="form-row-label">{APP_EDITION}</span>
             <span className="form-row-value">{version ? `Version ${version}` : ''}</span>
           </div>
         </div>
+        <p className="form-footnote">
+          Maps are drawn on {THIS_DEVICE} from Natural Earth data. Place names come from GeoNames (geonames.org), licensed
+          under CC BY 4.0. Neither is contacted while you use Journal.
+        </p>
       </section>
     </Sheet>
   );

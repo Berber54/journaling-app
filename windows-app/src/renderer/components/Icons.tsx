@@ -236,6 +236,18 @@ export const FaceId = (p: IconProps) => (
   </Svg>
 );
 
+/** Touch ID: concentric fingerprint ridges. */
+export const Fingerprint = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M7.2 5.4A8 8 0 0 1 20 11.6v1.6" />
+    <path d="M4.4 9.2A8 8 0 0 0 4 11.6c0 2.2.5 4 1.3 5.6" />
+    <path d="M8 18.8c-.9-1.7-1.4-3.9-1.4-6.6a5.4 5.4 0 0 1 10.8 0v.9" />
+    <path d="M17.3 16.4c-.2 1.5-.6 2.9-1.2 4" />
+    <path d="M12 12v1.4c0 2.7.6 5 1.6 6.9" />
+    <path d="M9.3 12.2a2.7 2.7 0 0 1 5.4 0v1.3c0 1.1-.1 2.1-.3 3.1" />
+  </Svg>
+);
+
 export const ListBullet = (p: IconProps) => (
   <Svg {...p}>
     <path d="M9.5 6.5H20M9.5 12H20M9.5 17.5H20" />
@@ -371,3 +383,87 @@ export function AppIconTile({ size = 64, className }: { size?: number; className
     </svg>
   );
 }
+
+// ─── Places, journals, prompts, Recently Deleted ─────────────
+
+export const Star = ({ size = 20, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden="true" focusable="false">
+    <path
+      d="M12 2.5 14.47 8.6 21.03 9.06 15.99 13.3 17.58 19.69 12 16.2 6.42 19.69 8.01 13.3 2.97 9.06 9.53 8.6Z"
+      fill="currentColor"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export const MapPin = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 21s-6.5-6.1-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.9 12 21 12 21Z" />
+    <circle cx="12" cy="9.8" r="2.3" />
+  </Svg>
+);
+
+export const MapPinFill = ({ size = 20, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden="true" focusable="false">
+    <path
+      fillRule="evenodd"
+      fill="currentColor"
+      d="M12 21.6s-7.2-6.5-7.2-12a7.2 7.2 0 0 1 14.4 0c0 5.5-7.2 12-7.2 12Zm0-14.6a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4Z"
+    />
+  </svg>
+);
+
+export const MapIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3.5 6.2 9 4l6 2.2 5.5-2.2v13.8L15 20l-6-2.2-5.5 2.2Z" />
+    <path d="M9 4v13.8M15 6.2V20" />
+  </Svg>
+);
+
+export const LocationArrow = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M20 4 4.5 10.6l6.6 2.3 2.3 6.6Z" />
+  </Svg>
+);
+
+export const Minus = (p: IconProps) => <Svg {...p}><path d="M5 12h14" /></Svg>;
+
+export const ArrowUturnLeft = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 14.5 4.5 10 9 5.5" />
+    <path d="M4.5 10h9.5a5.5 5.5 0 0 1 0 11H10" />
+  </Svg>
+);
+
+export const Shuffle = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3.5 7h3.2c2 0 3.2 1 4.3 2.8l2 3.4c1.1 1.8 2.3 2.8 4.3 2.8h3.2" />
+    <path d="M3.5 17h3.2c1.4 0 2.4-.5 3.3-1.4M13.7 8.4C14.6 7.5 15.6 7 17 7h3.2" />
+    <path d="m17.8 4.6 2.6 2.4-2.6 2.4M17.8 13.6l2.6 2.4-2.6 2.4" />
+  </Svg>
+);
+
+/** Journal's writing-prompts button: a pen nib in a ring. */
+export const PromptPen = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 6.6 15 13.4l-3 3.4-3-3.4Z" />
+    <path d="M12 16.8V12" />
+  </Svg>
+);
+
+export const Books = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3.5" y="4" width="4.5" height="16" rx="1.2" />
+    <rect x="9.5" y="4" width="4.5" height="16" rx="1.2" />
+    <path d="m15.6 5.4 3.3-.9a1 1 0 0 1 1.2.7l3.4 12.8" />
+  </Svg>
+);
+
+export const Lightbulb = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 17.5h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" />
+  </Svg>
+);

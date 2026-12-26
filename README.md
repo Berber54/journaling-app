@@ -8,23 +8,25 @@ A private, offline-first journaling app that syncs across all your devices via a
 
 ## ✨ Features
 
-- **Apple Journal Design** *(Windows)* — The Windows app is modelled on Apple's Journal for macOS and iPadOS 26: entry cards with photo collages, an Insights page with streaks, stats and a calendar, bookmarks, search, and Light / Dark / Automatic appearance. See [The Windows app](#-the-windows-app-apple-journal-design)
+- **Apple Journal Design** — The Windows, macOS and Linux apps all follow Apple's Journal for macOS and iPadOS 26: entry cards with photo collages, an Insights page with streaks, stats and a calendar, search, and Light / Dark / Automatic appearance. See [The Apple Journal design](#-the-apple-journal-design)
+- **Journals** — Keep separate journals (Travel, Work, Dreams…), each with its own colour and icon, and move entries between them. Journals sync to every device
+- **Places** — Add where an entry happened, or let a photo's location fill it in, then see every place on a world map. The map and its list of towns ship with the app, so it works offline and no location is ever sent to a map service
+- **Journaling Suggestions** — Writing prompts and, if you switch it on, days from your Pictures folder worth writing about, with the photos and the place already added. Chosen on your device; nothing you write is read to make them
+- **Recently Deleted** — A deleted entry waits 30 days, on every device, before it's gone for good, so a slip can be undone
+- **Bookmarks** — Bookmark the entries you come back to. Bookmarks sync
 - **Never Loses the Last Words** — Every way of leaving an entry writes it to disk first: switching windows, locking, minimising, closing the window, or pressing Done. A failed write is retried automatically, and the editor says so until it succeeds
-- **Cross-Platform** — Native apps for Windows and macOS (Linux and iPhone planned)
+- **Cross-Platform** — Native apps for Windows, macOS and Linux (iPhone planned)
 - **Offline-First** — Write anytime, anywhere. Entries sync when you're back online
 - **Self-Hosted Sync** — Your Raspberry Pi is the server. Your data never leaves your network
-- **Instant Lock** — Hotkey lock (Alt+L / Cmd+L), auto-lock on focus loss and minimize — immediately, or on Windows after a delay you choose (1 minute to 1 hour)
+- **Instant Lock** — Hotkey lock (Alt+L on Windows and Linux, Cmd+L on a Mac), auto-lock on focus loss and minimize — immediately, or after a delay you choose (1 minute to 1 hour)
 - **Passphrase Protection** — Any-character passphrase (min 6 chars), bcrypt-hashed. No content visible when locked
-- **Windows Hello** — Optional fingerprint / face / device-PIN unlock (Windows)
-- **Rich-Text Editor** — Bold, italic, underline, and text colors (the Windows app adds strikethrough and bulleted / numbered lists)
+- **Windows Hello / Touch ID** — Optional fingerprint, face or device-PIN unlock on Windows, and Touch ID on a Mac
+- **Rich-Text Editor** — Bold, italic, underline, strikethrough, bulleted and numbered lists, and text colours
 - **Placed Photos & Video** — Insert from the toolbar, then drag the file where you want it and pick how the text behaves around it: in line, wrapped, break text, behind or in front — just like Google Docs. Video plays in place
 - **Media Sync That Handles Real Files** — Photos and videos sync to every device over resumable transfers. A 900 MB clip that loses wifi at 95% picks up where it stopped instead of starting over
-- **Export to Files** — Write out all your entries or just the ones you pick, as Markdown, plain text or JSON. Hand the files to an AI tool of your choosing, move them into another app, or keep a readable backup. Runs entirely on your device
+- **Export to Files** — Write out all your entries or just the ones you pick, as Markdown, plain text or JSON, with each entry's journal, place and bookmark. Hand the files to an AI tool of your choosing, move them into another app, or keep a readable backup. Runs entirely on your device
 - **Editable Timestamps** — Backdate entries when importing from other journals
 - **Auto-Sync** — Syncs on save, on reconnect, and every 5 minutes in the background
-- **Collapsible Entry List** *(macOS, Linux)* — Fold the left sidebar down to a slim icon rail (or back) with the toggle or **Ctrl/Cmd + \\**, for a full-width writing surface. New entry, export, settings and sync stay one click away, and the app reopens the way you left it
-- **Private Entry List** *(macOS, Linux)* — The sidebar shows title and date only. No snippet of what you wrote is ever displayed next to it. The Windows app shows Journal-style previews instead; switch off **Settings → Entries → Show Previews** there for titles and dates only
-- **Colour Themes** *(macOS, Linux)* — Six dark palettes, switchable in Settings → Appearance: Midnight, **Pure Black** (true `#000`, for OLED), Graphite, Evergreen, Plum and Ember. Applies instantly, stays on that device
 
 ---
 
@@ -32,7 +34,7 @@ A private, offline-first journaling app that syncs across all your devices via a
 
 ```
 ┌──────────────┐   ┌──────────────┐   ┌──────────────┐
-│  Windows App │   │   Mac App    │   │ Linux (plan) │
+│  Windows App │   │   Mac App    │   │  Linux App   │
 │  (Electron)  │   │  (Electron)  │   │  (Electron)  │
 └──────┬───────┘   └──────┬───────┘   └──────┬───────┘
        │                  │                  │
@@ -53,7 +55,8 @@ A private, offline-first journaling app that syncs across all your devices via a
 | Auth | JWT (HS256, 24h expiry, refreshable) + bcrypt |
 | Sync | Offline-first, last-write-wins conflict resolution |
 | Export | Markdown / plain text / JSON, written locally — no server, no network |
-| Theming | CSS variables per theme, selected by `data-theme` on `<html>`; the window's own background colour follows |
+| Theming | Light and dark palettes as CSS variables, selected by `data-theme` on `<html>`; the window's own background colour follows |
+| Maps | Offline: Natural Earth outlines and GeoNames towns bundled with the app, drawn on a canvas — no map server, no network |
 | Bundler | Vite 6 |
 | Packaging | electron-builder (NSIS / DMG / AppImage+deb) |
 
@@ -76,14 +79,15 @@ custom_journal/
 │       ├── install.sh       # RPi installation script
 │       └── journal_server.service  # systemd service
 ├── windows-app/             ← Windows Electron app
-│   ├── src/main/            # Main process (Alt+L, blur-lock, IPC, export)
-│   ├── src/renderer/        # React UI (components, hooks, styles)
+│   ├── src/main/            # Main process (Alt+L, lock policy, IPC, export, photo locations)
+│   ├── src/renderer/        # React UI (components, hooks, styles) — the same in all three apps
+│   │   ├── assets/geo/      # Offline map: Natural Earth outlines + GeoNames towns
+│   │   └── lib/platform.ts  # The few words and shortcuts that differ per OS ("this PC", Ctrl vs Cmd)
 │   ├── src/preload/         # Secure IPC bridge
-│   ├── src/shared/themes.ts # Appearance modes + window colours (used by main *and* renderer)
-│   └── AGENT-IMAGE-PLACEMENT-UPDATE.md  # Image placement: what changed + Windows test checklist
+│   └── src/shared/themes.ts # Appearance modes + window colours (used by main *and* renderer)
 ├── mac-app/                 ← macOS Electron app
-│   ├── src/main/            # Main process (Cmd+L, dock, hiddenInset)
-│   ├── src/renderer/        # React UI (+ titlebar drag regions)
+│   ├── src/main/            # Main process (Cmd+L, dock badge, hiddenInset, Touch ID)
+│   ├── src/renderer/        # React UI (identical to the Windows renderer)
 │   └── entitlements.*.plist # macOS code signing
 ├── linux-app/               ← Linux Electron app (built and packaged on Arch)
 │   ├── src/main/            # Main process (Alt+L, system tray, single-instance lock)
@@ -137,8 +141,22 @@ sudo systemctl restart journal_server
 
 # Verify
 curl http://localhost:3377/api/health
-# → {"status":"ok","version":"1.0.0","uptime":...}
+# → {"status":"ok","version":"1.1.0","uptime":...}
 ```
+
+#### Updating the server
+
+Journals, bookmarks and places need server **1.1** or later. Copy the new `server/` files over the old ones (keep your `.env` and `data/`), then:
+
+```bash
+npm install
+npm run build
+sudo systemctl restart journal_server
+```
+
+On its first start, before it changes anything, the new server copies its database to `backups/journals-before-v3-<time>.db` in the same folder as the database. If it can't write that copy, it refuses to start rather than touch the original.
+
+Update the server before or along with the apps. Until it's updated, the apps keep syncing entries, photos and videos, but journals, bookmarks and places stay on the device where you made them, and **Settings → Sync** says the server needs updating. Once it's updated they're sent automatically.
 
 > **Backups:** back up both the database (`DB_PATH`) *and* the media directory (`MEDIA_PATH`). Metadata without blobs leaves every device showing placeholders that never resolve; blobs without metadata are unaddressable files named by UUID.
 
@@ -234,9 +252,9 @@ it never needs rebuilding.
 
 | Artifact | Install |
 |---|---|
-| `Journal-1.0.0-linux-x64.pacman` | `sudo pacman -U dist-electron/Journal-1.0.0-linux-x64.pacman` |
-| `Journal-1.0.0-linux-x86_64.AppImage` | `chmod +x` and run — no install, needs `fuse2` |
-| `Journal-1.0.0-linux-amd64.deb` | `sudo dpkg -i …` on a Debian/Ubuntu box |
+| `Journal-1.2.0-linux-x64.pacman` | `sudo pacman -U dist-electron/Journal-1.2.0-linux-x64.pacman` |
+| `Journal-1.2.0-linux-x86_64.AppImage` | `chmod +x` and run — no install, needs `fuse2` |
+| `Journal-1.2.0-linux-amd64.deb` | `sudo dpkg -i …` on a Debian/Ubuntu box |
 
 The pacman package is named `journal` (not `custom-journal-linux`), so
 `pacman -Ql journal` and `sudo pacman -R journal` both work. It installs into
@@ -271,7 +289,7 @@ Uninstalling leaves `~/.config/Journal/` alone — your entries and media surviv
 1. Launch the app → you'll be prompted to **create a password** (at least 6 characters — letters, numbers and symbols all work)
 2. Open **Settings** → enter your server URL (e.g., `http://192.168.1.50:3377`)
 3. **Register** a new account or **Login** with existing credentials
-4. While you're in Settings, pick a **theme** under Appearance (Midnight, Pure Black, … on macOS and Linux; Automatic, Light or Dark on Windows)
+4. While you're in Settings, pick **Automatic**, **Light** or **Dark** under Appearance
 5. Start journaling! Entries auto-sync in the background
 
 ---
@@ -281,9 +299,9 @@ Uninstalling leaves `~/.config/Journal/` alone — your entries and media surviv
 | Feature | Implementation |
 |---------|---------------|
 | Local passphrase | Any-character passphrase (min 6), bcrypt-hashed (12 rounds), stored in local SQLite |
-| Biometric unlock | Windows Hello via WinRT `UserConsentVerifier` (opt-in; passphrase always remains a fallback) |
-| Lock triggers | Alt+L / Cmd+L hotkey, window blur, window minimize (Windows: immediately by default, or after the delay set in Settings → Lock → Require Password) |
-| Lock screen | Full-window overlay — no content leaks. macOS/Linux blur the page behind it (`backdrop-filter: blur(20px)`); Windows covers it with an opaque screen and hides the page underneath outright (`visibility: hidden` + `inert`) |
+| Biometric unlock | Windows Hello via WinRT `UserConsentVerifier`, or Touch ID on a Mac (opt-in; the passphrase always remains a fallback). Linux has no standard biometric API, so it uses the passphrase only |
+| Lock triggers | Alt+L (Windows, Linux) / Cmd+L (macOS) hotkey, window blur, window minimize — immediately by default, or after the delay set in Settings → Lock → Require Password |
+| Lock screen | Full-window overlay: an opaque screen, with the page underneath hidden outright (`visibility: hidden` + `inert`) — no content leaks |
 | Server auth | JWT (HS256) with 24h expiry, auto-refresh on 401 (a recently-expired token can be exchanged for a new one) |
 | Password storage | bcrypt (12 rounds) on server |
 | Context isolation | Electron contextIsolation on + nodeIntegration off; renderer talks to the OS only through a locked-down preload bridge |
@@ -313,6 +331,12 @@ When offline, all changes are saved locally with `synced=0`. When the network re
 A file arrives on another device as a correctly-sized "Downloading…" placeholder in exactly the right spot, and fills in — playable, if it's a video — the moment its bytes land. No reopening the entry.
 
 > **Upgrading from an earlier build?** Your existing photos are migrated automatically on both the server and each device, keeping their ids so entries keep pointing at them. Update the server first: a new app talking to an old server refuses to sync rather than quietly leaving your media behind.
+
+**Journals, bookmarks and places** (protocol v3) travel in the same `POST /api/sync`. Each entry says which journal it's in, whether it's bookmarked and where it happened, and the request carries the journals themselves (name, colour, icon). Every one of these fields is optional: an app that doesn't send them leaves what the server already has untouched, so an older app can't wipe them by syncing.
+
+**Deleting** is synced too. A deleted entry keeps its words for 30 days in **Recently Deleted**, on every device, and **Recover** brings it back everywhere. After 30 days, or on **Delete Now**, its text, place and attachments are erased on every device and on the server; only an empty marker remains, so devices that were offline still learn it was deleted. Deleting a journal moves its entries to Recently Deleted.
+
+> **Before upgrading, each device backs itself up.** The first time version 1.2 opens your journal, it copies the database to `backups/local_journals-before-journals-and-places-<time>.db` inside the app's data folder before changing anything, and won't open the journal if it can't. The data folder is `%APPDATA%\Journal` on Windows, `~/.config/Journal/` on Linux, and the app's folder under `~/Library/Application Support/` on a Mac.
 
 ---
 
@@ -346,25 +370,34 @@ One file with no attachments gives you a save dialog and a single file exactly w
 - **Entries come out oldest first**, whatever order you ticked them in, so a model reading them sees your journal in the order you lived it.
 - **An attachment that hasn't synced to this device yet can't be exported.** It's flagged in the panel and marked in the text rather than written as a link to a file that isn't there.
 - **Exported files are outside the app's lock.** Deleting an entry later doesn't touch a copy you already exported.
+- **Each entry's journal, place and bookmark come with it**, under the date in Markdown and plain text (the journal only when you have more than one) and as fields in JSON.
 
 ---
 
-## 🪟 The Windows App: Apple Journal Design
+## 🦋 The Apple Journal Design
 
-From version 1.1, the Windows app is modelled on Apple's **Journal** for macOS and iPadOS 26. The macOS and Linux apps keep the design described under [Appearance](#-appearance) for now. All three read and write exactly the same entries, so they sync with each other as before.
+From version 1.2, the Windows, macOS and Linux apps are all modelled on Apple's **Journal** for macOS and iPadOS 26, and share the same screens. They read and write exactly the same entries, so they sync with each other, and with older versions, as before.
 
-**Appearance.** *Automatic* follows Windows' light or dark mode, and switches when Windows does. *Light* or *Dark* fixes it. Set it in **Settings → Appearance**; it's stored on this PC only.
+**Appearance.** *Automatic* follows the system's light or dark mode, and switches when it does. *Light* or *Dark* fixes it. Set it in **Settings → Appearance**; it's stored on that device only.
 
 **Sidebar.** It holds:
 - an **Insights** card: your current streak, entries this year and days journaled;
-- a **Photos** card: your most recent photo, which lists every entry with photos or videos when clicked;
-- **All Entries** and **Bookmarked**.
+- a **Places** card: a small map of where you've written lately, which opens the full map;
+- **Journals**: **All Entries**, each of your journals with its entry count, and **Recently Deleted**. The **+** beside the heading makes a new journal.
 
-The sidebar hides completely with its toolbar button or **Ctrl + \\**, and the app remembers whether it was open.
+The sidebar hides completely with its toolbar button or **Ctrl + \\** (**Cmd + \\** on a Mac), and the app remembers whether it was open.
 
-**Entries.** Each entry is a card: its title, the first few lines, and a collage of up to four photos (a single photo sits beside the words). Cards are newest first and grouped by month. Right-click a card, or use its **…** button, to edit, bookmark, export or delete it. To show titles and dates only, so nothing you wrote is on screen if someone glances over, switch off **Settings → Entries → Show Previews**.
+**Entries.** Each entry is a card: its title, the first few lines, a collage of up to four photos (a single photo sits beside the words), and a map tile if it has a place. Cards are newest first and grouped by month. Right-click a card, or use its **…** button, to edit, bookmark, move to another journal, export or delete it. The **…** button in the toolbar narrows the list to **Bookmarked**, **Photos & Videos** or **Places** entries. To show titles and dates only, so nothing you wrote is on screen if someone glances over, switch off **Settings → Entries → Show Previews**.
 
-**Bookmarks** live in each entry's **…** menu. They're kept on this PC and don't sync.
+**Journals.** Make one with the **+** beside *Journals*, or **New Journal…** in the sidebar's **…** menu. Give it a name, a colour and an icon. A new entry goes into the journal you're looking at, and an entry's **…** menu moves it to another. Right-click a journal to edit or delete it. Deleting a journal moves its entries to Recently Deleted, so nothing is lost by accident. Journals sync, and so does which journal each entry is in.
+
+**Places.** In the editor, the location button (or **…** → **Add Location…**) searches about 34,000 towns and cities. Add a photo that was taken with location turned on, and an entry that has no place yet gets the place the photo was taken. The **Places** card opens a world map of every entry with a place. Entries close together share one pin; click it to see them beside the map. The map is drawn from data inside the app, and nothing is looked up online.
+
+**Suggestions.** The ✨ button in the toolbar opens **Journaling Suggestions**:
+- **Prompts**: questions to get you started. Pick one and a new entry opens with it at the top. In the editor, the prompts button offers more.
+- **From your photos**: off until you switch it on, there or in **Settings → Suggestions**. Journal then looks at the photos in your Pictures folder from the last three weeks and suggests days worth writing about. Choose one and a new entry opens on that date, with those photos and the place they were taken already added. Photos are read on your device only, screenshots are skipped, and nothing is copied until you choose a day.
+
+**Recently Deleted.** A deleted entry waits here for 30 days, and each card says how long it has left. **Recover** puts it back in its journal, or in the default journal if that one has gone. **Delete Now** erases it straight away. Both sync: delete on one device and the entry moves to Recently Deleted on all of them.
 
 **Insights** shows:
 - your current streak;
@@ -374,47 +407,28 @@ The sidebar hides completely with its toolbar button or **Ctrl + \\**, and the a
 - the total words you've written and days you've journaled;
 - a calendar of your entries.
 
-All of it is computed on your PC from the entries already there.
+All of it is computed on your device from the entries already there.
 
 **Editor.**
-- The toolbar holds **Undo** and **Redo**, **Photo**, **Video** and **Date**, then **Aa** for formatting (bold, italic, underline, strikethrough, lists and colours), **…** (bookmark, change date, export, delete) and **✓ Done**.
+- The toolbar holds **Undo** and **Redo**; **Photo**, **Video**, **Location** and **Date**; **Aa** for formatting (bold, italic, underline, strikethrough, lists and colours); the prompts button; **…** (bookmark, journal, location, change date, export, delete); and **✓ Done**.
 - A brand-new entry left empty is discarded when you leave it, so blank entries never pile up.
 
-**Lock.** **Settings → Lock → Require Password** decides how soon leaving the window locks the journal: *Immediately* (the default), or after 1, 5 or 15 minutes, or an hour. Coming back before then cancels the lock. **Alt + L** always locks at once. Locking never closes an open entry: after you unlock, it's exactly where you left it, caret and undo history included.
+**Lock.** **Settings → Lock → Require Password** decides how soon leaving the window locks the journal: *Immediately* (the default), or after 1, 5 or 15 minutes, or an hour. Coming back before then cancels the lock. **Alt + L** (**Cmd + L** on a Mac) always locks at once. Locking never closes an open entry: after you unlock, it's exactly where you left it, caret and undo history included.
 
-**Saving.** Entries save as you type, after a short pause. Every way of leaving also writes immediately: switching windows, locking, minimising, closing the window, Done, opening another entry, or **Ctrl + S**. Closing the window uses a blocking write, so the app doesn't finish closing until your last words are on disk. If a write ever fails, the editor shows *Not saved yet — retrying*, tries again every few seconds, and keeps your edits until it succeeds.
+**Saving.** Entries save as you type, after a short pause. Every way of leaving also writes immediately: switching windows, locking, minimising, closing the window, Done, opening another entry, or **Ctrl + S** (**Cmd + S**). Closing the window uses a blocking write, so the app doesn't finish closing until your last words are on disk. If a write ever fails, the editor shows *Not saved yet — retrying*, tries again every few seconds, and keeps your edits until it succeeds.
 
-| Shortcut | Action |
-|---|---|
-| **Ctrl + N** | New entry |
-| **Ctrl + F** | Search entries |
-| **Ctrl + S** | Save now |
-| **Ctrl + B / I / U** | Bold / italic / underline |
-| **Ctrl + Z / Ctrl + Y** | Undo / redo |
-| **Ctrl + \\** | Show or hide the sidebar |
-| **Ctrl + ,** | Settings |
-| **Alt + L** | Lock the journal |
-
----
-
-## 🎨 Appearance
-
-**The entry list folds away.** The « button in the sidebar header — or **Ctrl + \\** (**Cmd + \\** on macOS) — collapses it to a 56px rail, giving the editor the full window. The rail keeps the buttons that matter: new entry, export, settings, and the sync dot. Press it again (or click ») to bring the list back. The app remembers the state per device, so it opens the way you left it.
-
-The list itself shows **title and date only**. It deliberately shows no preview of an entry's text — an open journal shouldn't put yesterday's words on screen beside today's.
-
-**Six themes**, in **Settings → Appearance**:
-
-| Theme | Background | Notes |
+| Windows and Linux | Mac | Action |
 |---|---|---|
-| **Midnight** *(default)* | `#060a15` | Deep navy with a blue accent — the original look |
-| **Pure Black** | `#000000` | True black, no tint. Sidebar and page are the same black, split by a single hairline; the lock screen's coloured glow is switched off so nothing breaks it. The one to pick for an OLED panel |
-| **Graphite** | `#101011` | Neutral charcoal with teal |
-| **Evergreen** | `#060f0b` | Forest green, low glare |
-| **Plum** | `#0b0714` | Dark violet |
-| **Ember** | `#100a06` | Warm sepia and burnt orange |
+| **Ctrl + N** | **⌘N** | New entry |
+| **Ctrl + F** | **⌘F** | Search entries |
+| **Ctrl + S** | **⌘S** | Save now |
+| **Ctrl + B / I / U** | **⌘B / ⌘I / ⌘U** | Bold / italic / underline |
+| **Ctrl + Z / Ctrl + Y** | **⌘Z / ⇧⌘Z** | Undo / redo |
+| **Ctrl + \\** | **⌘\\** | Show or hide the sidebar |
+| **Ctrl + ,** | **⌘,** | Settings |
+| **Alt + L** | **⌘L** | Lock the journal |
 
-Picking one repaints every surface immediately — no restart. The choice is **local to that device** (it lives beside your other settings, not in your journal), so a laptop can be pure black while the desktop stays navy. The window itself opens in the theme's colour, so there's no flash of the wrong background at launch.
+> **Coming from version 1.0 on a Mac or Linux?** The six dark colour themes and the slim icon rail are gone. Appearance is now Automatic, Light or Dark, and the sidebar hides completely instead of folding to a rail. Switching off **Show Previews** in Settings → Entries brings back the old titles-and-dates-only list.
 
 ---
 
@@ -422,14 +436,15 @@ Picking one repaints every surface immediately — no restart. The choice is **l
 
 ### Windows
 - No separate title strip: each pane's toolbar is the title bar, and Windows draws the minimise / maximise / close buttons over its top-right corner, recoloured to match whatever is under them (`titleBarStyle: 'hidden'` + `titleBarOverlay`)
-- Alt+L lock hotkey, Ctrl+\\ sidebar toggle, plus the shortcuts listed under [The Windows app](#-the-windows-app-apple-journal-design)
+- Alt+L lock hotkey, Ctrl+\\ sidebar toggle, plus the shortcuts listed under [The Apple Journal design](#-the-apple-journal-design)
 - NSIS installer (`.exe`) — pinnable to taskbar, shows in Start Menu/Search
 - App quits on window close
-- `JOURNAL_USER_DATA=<folder>` starts the app on a separate data folder — database, media, settings and all — so changes can be tried without going near your real journal
+- `JOURNAL_USER_DATA=<folder>` starts the app on a separate data folder — database, media, settings and all — so changes can be tried without going near your real journal. It works the same in the macOS and Linux apps. With it set, `JOURNAL_PICTURES=<folder>` also points photo suggestions at a test folder instead of your Pictures
 
 ### macOS
-- Hidden titlebar with inset traffic lights (`titleBarStyle: 'hiddenInset'`) — the collapsed rail takes over as the drag region and clears the traffic lights
-- Cmd+L lock hotkey, Cmd+\\ sidebar toggle
+- Hidden title bar with the traffic lights inset at the top left of the sidebar (`titleBarStyle: 'hiddenInset'`). With the sidebar hidden, each toolbar's buttons start after them
+- Cmd+L lock hotkey, Cmd+\\ sidebar toggle, and Cmd for every other shortcut
+- Touch ID unlock (opt-in, in Settings → Lock)
 - DMG packaging — drag to Applications
 - Stays in dock when window closed (standard macOS behavior)
 - Dock badge shows unsynced entry count
@@ -447,7 +462,7 @@ Picking one repaints every surface immediately — no restart. The choice is **l
   set by the executable name rather than `app.setName()`
 - **No biometric unlock** — Linux has no standard, universally available biometric
   API, so it is stubbed to report unavailable and the password is always used.
-  The fingerprint button and the Settings *Security* section hide themselves.
+  The biometric unlock button and its Settings switch don't appear.
 - User data lives in `~/.config/Journal/` (database *and* media store)
 
 To start hidden in the tray on login, drop this in `~/.config/autostart/journal.desktop`:
@@ -483,7 +498,7 @@ Hidden=false
 | POST | `/journals` | Yes | Create entry (client-generated UUID) |
 | PUT | `/journals/:id` | Yes | Update entry |
 | DELETE | `/journals/:id` | Yes | Soft-delete entry |
-| POST | `/sync` | Yes | Bidirectional sync — entries + media **metadata** (no bytes) |
+| POST | `/sync` | Yes | Bidirectional sync — entries (with their journal, bookmark and place), journals, and media **metadata** (no bytes) |
 | GET | `/media/:id/status` | Yes | How much of a file the server holds (the resume cursor) |
 | PUT | `/media/:id?offset=N` | Yes | Upload raw bytes from byte N — resumable, streamed to disk |
 | GET | `/media/:id` | Yes | Download a file, whole or by `Range` (what video seeking uses) |
@@ -508,9 +523,14 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §7 for full request/response schemas, an
 - [x] Resumable media transfers — interrupted uploads and downloads continue instead of restarting
 - [x] Export entries to Markdown / plain text / JSON files, all or a selected few
 - [x] Windows Hello biometric unlock
-- [x] Collapsible entry list (icon rail + Ctrl/Cmd + \\)
-- [x] Colour themes, including a pure-black OLED theme
+- [x] Collapsible sidebar (Ctrl/Cmd + \\)
+- [x] Colour themes, then light, dark and automatic appearance
 - [x] Apple Journal–style Windows app — entry cards, Insights, bookmarks, search, light & dark (v1.1)
+- [x] The same design on macOS and Linux (v1.2)
+- [x] Multiple journals, synced
+- [x] Places — an offline world map, with locations from photos
+- [x] Journaling suggestions — prompts, and days from your photos
+- [x] Recently Deleted, and bookmarks that sync
 - [ ] iPhone app (React Native or native Swift)
 - [ ] Journal search (full-text search via SQLite FTS5)
 - [ ] Journal tags / categories
@@ -522,7 +542,14 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §7 for full request/response schemas, an
 
 ## 🤝 Contributing
 
-This is a personal project. The codebase is organized so that each platform can be developed independently. Some platform folders still carry `agent-*.md` files with detailed build instructions; the Linux ones have been removed now that the app is built, so the Arch instructions above are the reference for `linux-app/`.
+This is a personal project. The codebase is organized so that each platform can be developed independently. The three desktop apps share all of `src/` except `src/main/index.ts` (the window and the app's lifecycle) and `src/main/biometric.ts` (Windows Hello, Touch ID, or none on Linux), so a change anywhere else belongs in all three. Some platform folders still carry `agent-*.md` files with detailed build instructions; the Linux ones have been removed now that the app is built, so the Arch instructions above are the reference for `linux-app/`.
+
+---
+
+## 🙏 Credits
+
+- Map outlines: [Natural Earth](https://www.naturalearthdata.com/) (public domain), from the [world-atlas](https://github.com/topojson/world-atlas) files.
+- Towns and cities: [GeoNames](https://www.geonames.org/) `cities15000`, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ---
 

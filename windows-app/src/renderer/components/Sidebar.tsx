@@ -1,46 +1,54 @@
-import React, { useRef, useState } from 'react';
-import type { SyncStatus as SyncStatusData } from '../../shared/types';
+import React, { useMemo, useRef, useState } from 'react';
+import { DEFAULT_NOTEBOOK_ID, type Notebook, type SyncStatus as SyncStatusData } from '../../shared/types';
 import type { SidebarInsights } from '../lib/insights';
 import { formatCount } from '../lib/insights';
-import { Menu, rectOf, type AnchorRect, type MenuEntry } from './Popover';
+import { notebookColor } from '../lib/notebooks';
+import { Menu, pointRect, rectOf, type AnchorRect, type MenuEntry } from './Popover';
 import SyncStatus from './SyncStatus';
+import { MapThumb } from './MapThumb';
+import { distanceKm } from '../lib/geo';
+import { JournalGlyph } from './JournalIcons';
 import {
   Arrows,
-  BookmarkFill,
   CalendarFill,
   Ellipsis,
   EntriesGlyph,
   Gear,
   Grid,
   Lock,
-  Photo,
-  Play,
+  MapPinFill,
+  Pencil,
+  Plus,
   Share,
   SidebarLeft,
+  Sparkles,
+  Trash,
 } from './Icons';
 import '../styles/sidebar.css';
+import { LOCK_KEYS, keys } from '../lib/platform';
 
-export type Section = 'all' | 'bookmarked' | 'media' | 'insights';
-
-export interface CoverPhoto {
-  url: string;
-  kind: 'image' | 'video';
-}
+/** What the main pane shows. A journal is `nb:<id>`. */
+export type Section = 'all' | 'insights' | 'places' | 'deleted' | `nb:${string}`;
 
 interface SidebarProps {
   collapsed: boolean;
   section: Section;
   onSelectSection: (section: Section) => void;
-  counts: { all: number; bookmarked: number };
+  notebooks: Notebook[];
+  counts: { all: number; deleted: number; byNotebook: Map<string, number> };
   insights: SidebarInsights;
-  cover: CoverPhoto | null;
-  photoCount: number;
+  /** Every entry's place, for the Places card. */
+  places: { lat: number; lon: number }[];
   sync: SyncStatusData;
   onToggleSidebar: () => void;
   onOpenSettings: () => void;
   onExportAll: () => void;
   onLock: () => void;
   onSyncNow: () => void;
+  onSuggestions: () => void;
+  onNewNotebook: () => void;
+  onEditNotebook: (nb: Notebook) => void;
+  onDeleteNotebook: (nb: Notebook) => void;
 }
 
 function streakUnit(value: number, unit: 'day' | 'week'): string {
@@ -52,26 +60,51 @@ export default function Sidebar({
   collapsed,
   section,
   onSelectSection,
+  notebooks,
   counts,
   insights,
-  cover,
-  photoCount,
+  places,
   sync,
   onToggleSidebar,
   onOpenSettings,
   onExportAll,
   onLock,
   onSyncNow,
+  onSuggestions,
+  onNewNotebook,
+  onEditNotebook,
+  onDeleteNotebook,
 }: SidebarProps) {
-  const [menu, setMenu] = useState<{ anchor: AnchorRect; opener: Element } | null>(null);
+  // The card shows the latest place and whatever else is near it — a map of
+  // somewhere, as on Journal's card, rather than the whole world with dots.
+  const cardPlaces = useMemo(() => {
+    const latest = places[0];
+    if (!latest) return [];
+    return places.filter((p) => distanceKm(latest.lat, latest.lon, p.lat, p.lon) < 900).slice(0, 12);
+  }, [places]);
+
+  const [menu, setMenu] = useState<{ anchor: AnchorRect; opener: Element | null; items: MenuEntry[]; label: string } | null>(null);
   const moreRef = useRef<HTMLButtonElement | null>(null);
 
   const menuItems: MenuEntry[] = [
-    { label: 'Settings…', icon: <Gear size={17} />, shortcut: 'Ctrl+,', onSelect: onOpenSettings },
+    { label: 'New Journal…', icon: <Plus size={17} />, onSelect: onNewNotebook },
+    { label: 'Suggestions…', icon: <Sparkles size={17} />, onSelect: onSuggestions },
+    { kind: 'separator' },
+    { label: 'Settings…', icon: <Gear size={17} />, shortcut: keys(','), onSelect: onOpenSettings },
     { label: 'Export Entries…', icon: <Share size={17} />, onSelect: onExportAll },
     { label: 'Sync Now', icon: <Arrows size={17} />, onSelect: onSyncNow, disabled: sync.syncing || !sync.online },
     { kind: 'separator' },
-    { label: 'Lock Journal', icon: <Lock size={17} />, shortcut: 'Alt+L', onSelect: onLock },
+    { label: 'Lock Journal', icon: <Lock size={17} />, shortcut: LOCK_KEYS, onSelect: onLock },
+  ];
+
+  const notebookMenu = (nb: Notebook): MenuEntry[] => [
+    { label: 'Edit Journal…', icon: <Pencil size={17} />, onSelect: () => onEditNotebook(nb) },
+    ...(nb.id === DEFAULT_NOTEBOOK_ID
+      ? []
+      : [
+          { kind: 'separator' } as MenuEntry,
+          { label: 'Delete Journal…', icon: <Trash size={17} />, destructive: true, onSelect: () => onDeleteNotebook(nb) },
+        ]),
   ];
 
   const { streak } = insights;
@@ -86,7 +119,7 @@ export default function Sidebar({
             className={`glass-btn ${menu ? 'is-active' : ''}`}
             onClick={(e) => {
               const el = e.currentTarget;
-              setMenu((m) => (m ? null : { anchor: rectOf(el), opener: el }));
+              setMenu((m) => (m ? null : { anchor: rectOf(el), opener: el, items: menuItems, label: 'Journal menu' }));
             }}
             aria-label="Journal menu"
             title="Journal menu"
@@ -98,7 +131,7 @@ export default function Sidebar({
             className="glass-btn"
             onClick={onToggleSidebar}
             aria-label="Hide sidebar"
-            title="Hide sidebar (Ctrl+\)"
+            title={`Hide sidebar (${keys('\\')})`}
           >
             <SidebarLeft size={20} />
           </button>
@@ -142,25 +175,25 @@ export default function Sidebar({
 
           <button
             type="button"
-            className={`photos-card ${section === 'media' ? 'is-selected' : ''} ${cover ? '' : 'is-empty'}`}
-            onClick={() => onSelectSection('media')}
-            aria-label={`Photos and videos: ${photoCount}`}
+            className={`places-card ${section === 'places' ? 'is-selected' : ''}`}
+            onClick={() => onSelectSection('places')}
+            aria-label={`Places: ${places.length}`}
           >
-            {cover &&
-              (cover.kind === 'video' ? (
-                <video className="photos-card-media" src={`${cover.url}#t=0.1`} muted preload="metadata" tabIndex={-1} />
-              ) : (
-                <img className="photos-card-media" src={cover.url} alt="" draggable={false} />
-              ))}
-            <span className="photos-card-scrim" aria-hidden="true" />
-            <span className="photos-card-label">Photos</span>
-            <span className="photos-card-count">
-              {cover?.kind === 'video' ? <Play size={12} /> : <Photo size={14} strokeWidth={2.1} />}
-              {formatCount(photoCount)}
+            <MapThumb points={cardPlaces} width={264} height={132} zoom={5.2} maxZoom={7} labels={3} className="places-card-map" />
+            <span className="places-card-scrim" aria-hidden="true" />
+            <span className="places-card-label">Places</span>
+            <span className="places-card-count">
+              <MapPinFill size={13} />
+              {formatCount(places.length)}
             </span>
           </button>
 
-          <div className="sidebar-section-header">Journals</div>
+          <div className="sidebar-section-header">
+            <span>Journals</span>
+            <button type="button" className="sidebar-add-btn" onClick={onNewNotebook} aria-label="New journal" title="New journal">
+              <Plus size={15} strokeWidth={2.3} />
+            </button>
+          </div>
           <nav className="sidebar-nav" aria-label="Journals">
             <button
               type="button"
@@ -172,22 +205,59 @@ export default function Sidebar({
               <span className="sidebar-row-label">All Entries</span>
               <span className="sidebar-row-count">{formatCount(counts.all)}</span>
             </button>
+            {notebooks.map((nb) => {
+              const key: Section = `nb:${nb.id}`;
+              const selected = section === key;
+              return (
+                <div key={nb.id} className="sidebar-row-wrap">
+                  <button
+                    type="button"
+                    className={`sidebar-row ${selected ? 'is-selected' : ''}`}
+                    onClick={() => onSelectSection(key)}
+                    onDoubleClick={() => onEditNotebook(nb)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setMenu({ anchor: pointRect(e.clientX, e.clientY), opener: null, items: notebookMenu(nb), label: `${nb.name} actions` });
+                    }}
+                    aria-current={selected ? 'page' : undefined}
+                  >
+                    <span className="sidebar-row-icon" style={{ color: notebookColor(nb.color) }}>
+                      <JournalGlyph icon={nb.icon} size={nb.icon === 'butterfly' ? 21 : 19} />
+                    </span>
+                    <span className="sidebar-row-label">{nb.name}</span>
+                    <span className="sidebar-row-count">{formatCount(counts.byNotebook.get(nb.id) ?? 0)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="sidebar-row-more"
+                    onClick={(e) => {
+                      const el = e.currentTarget;
+                      setMenu({ anchor: rectOf(el), opener: el, items: notebookMenu(nb), label: `${nb.name} actions` });
+                    }}
+                    aria-label={`${nb.name} actions`}
+                    title="Edit journal"
+                  >
+                    <Ellipsis size={16} />
+                  </button>
+                </div>
+              );
+            })}
             <button
               type="button"
-              className={`sidebar-row ${section === 'bookmarked' ? 'is-selected' : ''}`}
-              onClick={() => onSelectSection('bookmarked')}
-              aria-current={section === 'bookmarked' ? 'page' : undefined}
+              className={`sidebar-row ${section === 'deleted' ? 'is-selected' : ''}`}
+              onClick={() => onSelectSection('deleted')}
+              aria-current={section === 'deleted' ? 'page' : undefined}
             >
-              <span className="sidebar-row-icon is-accent"><BookmarkFill size={19} /></span>
-              <span className="sidebar-row-label">Bookmarked</span>
-              <span className="sidebar-row-count">{formatCount(counts.bookmarked)}</span>
+              <span className="sidebar-row-icon is-accent"><Trash size={20} /></span>
+              <span className="sidebar-row-label">Recently Deleted</span>
+              <span className="sidebar-row-count">{counts.deleted > 0 ? formatCount(counts.deleted) : ''}</span>
             </button>
           </nav>
         </div>
 
         <footer className="sidebar-footer">
           <SyncStatus status={sync} />
-          <button type="button" className="sidebar-footer-btn" onClick={onOpenSettings} aria-label="Settings" title="Settings (Ctrl+,)">
+          <button type="button" className="sidebar-footer-btn" onClick={onOpenSettings} aria-label="Settings" title={`Settings (${keys(',')})`}>
             <Gear size={18} />
           </button>
         </footer>
@@ -197,10 +267,10 @@ export default function Sidebar({
         <Menu
           anchor={menu.anchor}
           placement="bottom-start"
-          items={menuItems}
+          items={menu.items}
           onClose={() => setMenu(null)}
           ignore={menu.opener}
-          ariaLabel="Journal menu"
+          ariaLabel={menu.label}
         />
       )}
     </aside>

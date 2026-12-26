@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import db from '../database.js';
+import { entryFromRow } from './syncService.js';
 import { AppError } from '../middleware/errorHandler.js';
 import type { JournalEntry, JournalRow } from '../shared/types.js';
 
@@ -20,15 +21,7 @@ export const updateJournalSchema = z.object({
 });
 
 function rowToEntry(row: JournalRow): JournalEntry {
-  return {
-    id: row.id,
-    title: row.title,
-    content: row.content,
-    journal_date: row.journal_date,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-    deleted: row.deleted === 1,
-  };
+  return entryFromRow(row);
 }
 
 export function getAllJournals(userId: string, since?: string): JournalEntry[] {

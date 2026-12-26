@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { SyncStatus as SyncStatusData } from '../../shared/types';
 import { Arrows, Cloud, CloudSlash } from './Icons';
+import { THIS_DEVICE } from '../lib/platform';
 
 function relative(iso: string, now: number): string {
   const seconds = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
@@ -36,7 +37,7 @@ export default function SyncStatus({ status }: { status: SyncStatusData }) {
   } else if (!status.online) {
     icon = <CloudSlash size={15} />;
     tone = 'is-offline';
-    label = 'Offline — saved on this PC';
+    label = `Offline — saved on ${THIS_DEVICE}`;
   } else if (status.pendingCount > 0 || status.pendingMediaCount > 0) {
     const n = status.pendingCount + status.pendingMediaCount;
     label = `${n} waiting to sync`;

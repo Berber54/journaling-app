@@ -311,3 +311,82 @@
   transform: scale(0.95);
   background: var(--accent-pressed);
 }
+
+/* ─── Journals, places and Recently Deleted on the cards ───── */
+.entry-card-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  color: var(--label-secondary);
+}
+
+.entry-card-deleted {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--label-secondary);
+}
+
+.entry-card.is-deleted .entry-card-text,
+.entry-card.is-deleted .collage {
+  opacity: 0.78;
+}
+
+.place-tile {
+  background: #a6d5f2;
+}
+
+:root[data-theme='dark'] .place-tile {
+  background: #16283c;
+}
+
+.place-tile-pin {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: linear-gradient(160deg, #8b7ff4, #5d53f2);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(40, 30, 120, 0.35);
+  transform: translate(-50%, -50%);
+}
+
+.place-tile-name {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: calc(44% + 16px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 650;
+  color: #3a3946;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+}
+
+:root[data-theme='dark'] .place-tile-name {
+  color: #e4e3ea;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
+
+.empty-state-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.entry-card.is-compact .entry-card-body {
+  -webkit-line-clamp: 3;
+}

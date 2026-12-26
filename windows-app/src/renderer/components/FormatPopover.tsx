@@ -1,6 +1,7 @@
 import React from 'react';
 import { Popover, type AnchorRect } from './Popover';
 import { ListBullet, ListNumber, Plus } from './Icons';
+import { keys } from '../lib/platform';
 
 export interface ActiveFormats {
   bold: boolean;
@@ -76,9 +77,9 @@ export default function FormatPopover({
       <div className="fmt-title">Format</div>
 
       <div className="fmt-row fmt-styles">
-        {styleButton('bold', 'Bold', <span style={{ fontWeight: 750 }}>B</span>, 'Ctrl+B')}
-        {styleButton('italic', 'Italic', <span style={{ fontStyle: 'italic', fontFamily: 'Georgia, serif' }}>I</span>, 'Ctrl+I')}
-        {styleButton('underline', 'Underline', <span style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>U</span>, 'Ctrl+U')}
+        {styleButton('bold', 'Bold', <span style={{ fontWeight: 750 }}>B</span>, keys('B'))}
+        {styleButton('italic', 'Italic', <span style={{ fontStyle: 'italic', fontFamily: 'Georgia, serif' }}>I</span>, keys('I'))}
+        {styleButton('underline', 'Underline', <span style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>U</span>, keys('U'))}
         {styleButton('strikeThrough', 'Strikethrough', <span style={{ textDecoration: 'line-through' }}>S</span>)}
       </div>
 

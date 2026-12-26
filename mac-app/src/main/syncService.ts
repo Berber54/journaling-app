@@ -10,6 +10,10 @@ import {
   getPendingTransferCount,
   upsertMediaFromServer,
   markMediaSynced,
+  getPendingNotebooks,
+  markNotebooksSynced,
+  upsertNotebookFromServer,
+  requeueMetadataForUpgradedServer,
 } from './database.js';
 import { transferMedia } from './mediaTransfer.js';
 import type {
@@ -44,6 +48,13 @@ function emitStatus(): void {
   }
 }
 
+/**
+ * app_config: the sync protocol the server last answered with — '2' (entries
+ * and media only) or '3' (also journals, bookmarks and places). Remembered so
+ * the moment an old server is upgraded can be noticed and acted on.
+ */
+const SERVER_PROTOCOL_KEY = 'server_protocol';
+
 export function getSyncStatus(): SyncStatus {
   return {
     online: isOnline,
@@ -52,6 +63,7 @@ export function getSyncStatus(): SyncStatus {
     syncing: isSyncing,
     pendingMediaCount: getPendingTransferCount(),
     transfer: currentTransfer,
+    serverOutdated: getConfig(SERVER_PROTOCOL_KEY) === '2' && !!getConfig('auth_token'),
   };
 }
 
@@ -68,6 +80,15 @@ export function setOnlineStatus(online: boolean): void {
   if (online && wasOffline) {
     console.log('[sync] Back online — triggering sync');
     sync().catch(err => console.error('[sync] Auto-sync failed:', err));
+  }
+}
+
+/** After a successful login or sign-up: online, then the first sync. */
+function markReachableAndSync(): void {
+  if (!isOnline) {
+    setOnlineStatus(true); // coming online starts a sync by itself
+  } else {
+    setTimeout(() => sync().catch(console.error), 500);
   }
 }
 
@@ -185,6 +206,7 @@ export async function sync(): Promise<{ success: boolean; message: string }> {
       const lastSyncTimestamp = getConfig('last_sync_timestamp');
       const pendingEntries = getPendingSyncEntries();
       const pendingMedia = getPendingSyncMedia();
+      const pendingNotebooks = getPendingNotebooks();
 
       const syncRequest: SyncRequest = {
         lastSyncTimestamp,
@@ -192,6 +214,7 @@ export async function sync(): Promise<{ success: boolean; message: string }> {
         // Present even when empty: it is how the server knows this client speaks
         // v2 and should be answered with media records rather than base64.
         media: pendingMedia,
+        notebooks: pendingNotebooks,
       };
 
       const response = await apiFetch('/sync', {
@@ -215,6 +238,14 @@ export async function sync(): Promise<{ success: boolean; message: string }> {
         );
       }
 
+      // v3: a server that knows about journals always answers with the field,
+      // even empty. Journals go in before entries, so an entry filed in a new
+      // journal never arrives before the journal does.
+      const serverSpeaksV3 = Array.isArray(syncResponse.notebooks);
+      if (serverSpeaksV3) {
+        for (const nb of syncResponse.notebooks!) upsertNotebookFromServer(nb);
+      }
+
       for (const entry of syncResponse.entries) {
         upsertFromServer(entry);
       }
@@ -224,11 +255,27 @@ export async function sync(): Promise<{ success: boolean; message: string }> {
       }
 
       if (pendingEntries.length > 0) {
-        markEntriesSynced(pendingEntries.map((e) => e.id));
+        markEntriesSynced(pendingEntries);
       }
 
       if (pendingMedia.length > 0) {
-        markMediaSynced(pendingMedia.map((m) => m.id));
+        markMediaSynced(pendingMedia);
+      }
+
+      let requeued = 0;
+      if (serverSpeaksV3) {
+        if (pendingNotebooks.length > 0) markNotebooksSynced(pendingNotebooks);
+        // Upgraded since the last sync: everything it dropped goes up again.
+        if (getConfig(SERVER_PROTOCOL_KEY) === '2') requeued = requeueMetadataForUpgradedServer();
+        setConfig(SERVER_PROTOCOL_KEY, '3');
+      } else {
+        // An older server stripped the journals, bookmarks and places from what
+        // was just sent. Entries and photos still synced; journals stay queued
+        // here, and the rest is re-sent once the server is updated.
+        if (getConfig(SERVER_PROTOCOL_KEY) !== '2') {
+          console.warn('[sync] Server predates protocol v3: journals, bookmarks and places will sync once it is updated');
+        }
+        setConfig(SERVER_PROTOCOL_KEY, '2');
       }
 
       setConfig('last_sync_timestamp', syncResponse.serverTimestamp);
@@ -238,7 +285,9 @@ export async function sync(): Promise<{ success: boolean; message: string }> {
         sentMedia: pendingMedia.length,
         received: syncResponse.entries.length,
         receivedMedia: syncResponse.media.length,
+        receivedNotebooks: syncResponse.notebooks?.length ?? 0,
         conflicts: syncResponse.conflicts.length,
+        requeued,
       };
     });
 
@@ -265,9 +314,16 @@ export async function sync(): Promise<{ success: boolean; message: string }> {
     // Tell the renderer to reload whenever anything arrived — including bytes,
     // so a video that has just finished downloading starts playing instead of
     // staying a placeholder.
-    const arrived = result.received > 0 || result.receivedMedia > 0 || transfer.downloaded > 0;
+    const arrived =
+      result.received > 0 || result.receivedMedia > 0 || result.receivedNotebooks > 0 || transfer.downloaded > 0;
     if (arrived && journalsChangedCallback) {
       journalsChangedCallback();
+    }
+
+    // Entries queued again for a freshly upgraded server go up straight away.
+    if (result.requeued > 0) {
+      console.log(`[sync] Server upgraded — re-sending ${result.requeued} entr${result.requeued === 1 ? 'y' : 'ies'} with journals, bookmarks or places`);
+      setTimeout(() => sync().catch((err) => console.error('[sync] Follow-up sync failed:', err)), 1000);
     }
 
     if (transfer.rejected.length > 0) {
@@ -318,8 +374,9 @@ export async function login(serverUrl: string, username: string, password: strin
   setConfig('auth_user_id', data.userId);
   setConfig('username', username);
 
-  // Trigger initial sync
-  setTimeout(() => sync().catch(console.error), 500);
+  // The server just answered, so it's reachable: sync now rather than waiting
+  // up to half a minute for the next connectivity check to notice.
+  markReachableAndSync();
 
   return data;
 }
@@ -343,8 +400,8 @@ export async function register(serverUrl: string, username: string, password: st
   setConfig('username', username);
 
   // Push any entries written before the account existed (and pull anything the
-  // server already has for this account).
-  setTimeout(() => sync().catch(console.error), 500);
+  // server already has for this account) — now, since the server just answered.
+  markReachableAndSync();
 
   return data;
 }

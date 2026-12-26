@@ -9,6 +9,7 @@ export function useSync() {
     syncing: false,
     pendingMediaCount: 0,
     transfer: null,
+    serverOutdated: false,
   });
 
   useEffect(() => {

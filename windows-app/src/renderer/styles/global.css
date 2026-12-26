@@ -276,6 +276,25 @@ select:focus-visible,
   -webkit-app-region: no-drag;
 }
 
+/* ─── macOS and Linux ───────────────────────────────────────── */
+/* Neither has caption buttons over the top-right corner: on a Mac the traffic
+   lights sit top-left (inset, as in Journal's own window), and Linux keeps
+   its window manager's title bar. */
+:root[data-platform='mac'],
+:root[data-platform='linux'] {
+  --caption-buttons: 0px;
+}
+
+/* With the sidebar hidden, the page's toolbar runs under the traffic lights:
+   start its buttons after them. */
+:root[data-platform='mac'] .pane-toolbar {
+  transition: background 0.2s var(--ease), box-shadow 0.2s var(--ease), padding-left 0.32s var(--spring);
+}
+
+:root[data-platform='mac'] .app-shell:has(.sidebar.is-collapsed) .pane-toolbar {
+  padding-left: 86px;
+}
+
 /* ─── Motion ────────────────────────────────────────────────── */
 @keyframes fadeIn {
   from { opacity: 0; }
@@ -315,10 +334,13 @@ select:focus-visible,
 .animate-shake { animation: shake 0.42s var(--ease); }
 .animate-pulse { animation: pulse 1.6s ease-in-out infinite; }
 
+/* With Windows' animation effects off. Transitions are switched off outright
+   rather than shortened: even a 0.01ms one makes `visibility` change late, so
+   a panel that has just appeared still counts as hidden and can't take focus. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }
 
@@ -817,4 +839,12 @@ select:focus-visible,
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+.btn-small {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 14px;
+  font-size: 12.5px;
+  gap: 5px;
 }

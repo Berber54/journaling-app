@@ -4,6 +4,7 @@ import { Sheet } from './Sheet';
 import { Check } from './Icons';
 import { digestEntry } from '../lib/entryDigest';
 import '../styles/export.css';
+import { THIS_DEVICE } from '../lib/platform';
 
 interface ExportPanelProps {
   entries: JournalEntry[];
@@ -141,7 +142,7 @@ export default function ExportPanel({ entries, initialSelection, onClose }: Expo
   return (
     <Sheet title="Export Entries" onClose={onClose} width={620} footer={footer} className="export-sheet">
       <p className="export-intro">
-        Write entries out as files you can read anywhere, or hand to an AI tool of your choosing. Nothing leaves this PC.
+        Write entries out as files you can read anywhere, or hand to an AI tool of your choosing. Nothing leaves {THIS_DEVICE}.
       </p>
 
       {result && (
@@ -153,8 +154,8 @@ export default function ExportPanel({ entries, initialSelection, onClose }: Expo
           <span className="export-done-path">{result.path}</span>
           {result.missingMediaCount > 0 && (
             <span className="export-done-warn">
-              {result.missingMediaCount} {result.missingMediaCount === 1 ? 'attachment hasn’t' : 'attachments haven’t'} synced to
-              this PC yet and couldn’t be included.
+              {result.missingMediaCount} {result.missingMediaCount === 1 ? 'attachment hasn’t' : 'attachments haven’t'} synced to{' '}
+              {THIS_DEVICE} yet and couldn’t be included.
             </span>
           )}
           <button type="button" className="btn btn-plain" onClick={() => window.electronAPI.exportReveal(result.path)}>

@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useImperativeHandle, useLayoutEffect, useRef, useCallback } from 'react';
-import type { JournalEntry, JournalMedia } from '../../shared/types';
+import type { EntryLocation, JournalEntry, JournalMedia, Notebook } from '../../shared/types';
+import type { EntryMeta } from '../hooks/useJournals';
+import { locationFromPoint } from '../lib/geo';
+import { notebookColor } from '../lib/notebooks';
 import DateTimePicker from './DateTimePicker';
+import LocationPicker from './LocationPicker';
+import PromptsPopover from './PromptsPopover';
+import { JournalGlyph } from './JournalIcons';
+import { moveItems } from './EntryTimeline';
 import FormatPopover, { NO_FORMATS, type ActiveFormats } from './FormatPopover';
 import ImageOverlay, { type Corner, type OverlayRect } from './ImageOverlay';
 import { Menu, rectOf, type AnchorRect, type MenuEntry } from './Popover';
@@ -11,7 +18,10 @@ import {
   Check,
   ChevronLeft,
   Ellipsis,
+  MapPin,
+  MapPinFill,
   Photo,
+  PromptPen,
   Redo,
   Share,
   Trash,
@@ -40,6 +50,7 @@ import {
 } from '../lib/docImages';
 import { longDate, timeOf } from '../lib/dates';
 import '../styles/editor.css';
+import { REDO_KEYS, THIS_DEVICE, keys } from '../lib/platform';
 
 /** IPC payload → what hydrateMedia needs, keyed by id. */
 function toMediaMap(files: JournalMedia[]): Map<string, MediaSource> {
@@ -101,7 +112,9 @@ export interface EditorCloseInfo {
 interface JournalEditorProps {
   ref?: React.Ref<EditorHandle>;
   entry: JournalEntry;
-  bookmarked: boolean;
+  /** The journal it's filed in, and every journal it could move to. */
+  notebook: Notebook;
+  notebooks: Notebook[];
   /** A brand-new entry: put the caret in the body as soon as it's ready. */
   autoFocus?: boolean;
   /** Shown first in the toolbar — the sidebar button, when the sidebar is hidden. */
@@ -109,6 +122,8 @@ interface JournalEditorProps {
   onSave: (id: string, updates: Partial<JournalEntry>) => Promise<void>;
   onClose: (info: EditorCloseInfo) => void;
   onToggleBookmark: () => void;
+  /** Bookmark, journal or place changed — saved apart from the words. */
+  onUpdateMeta: (meta: Partial<EntryMeta>) => void;
   onExport: () => void;
   onRequestDelete: () => void;
   /** Photos or videos were added or removed — the entry list's collages are stale. */
@@ -143,7 +158,12 @@ interface DropIndicator {
   height: number;
 }
 
-type PopoverState = { kind: 'date' | 'format' | 'more'; anchor: AnchorRect; opener: Element | null };
+type PopoverState = { kind: 'date' | 'format' | 'more' | 'location' | 'prompts'; anchor: AnchorRect; opener: Element | null };
+
+/** Prompts go into the entry in the accent colour, as Journal shows them. */
+const PROMPT_STYLE = 'color: rgb(123, 104, 238); font-weight: 600;';
+
+
 
 /** Toolbar buttons that act on the text keep the caret where it is. */
 const keepFocus = (e: React.MouseEvent) => e.preventDefault();
@@ -151,18 +171,29 @@ const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 export default function JournalEditor({
   ref,
   entry,
-  bookmarked,
+  notebook,
+  notebooks,
   autoFocus = false,
   leading,
   onSave,
   onClose,
   onToggleBookmark,
+  onUpdateMeta,
   onExport,
   onRequestDelete,
   onMediaChanged,
 }: JournalEditorProps) {
   // App mounts a fresh editor per entry (key={entry.id}), so the id is fixed.
   const entryId = entry.id;
+  const bookmarked = !!entry.bookmarked;
+  const location = entry.location ?? null;
+  // GPS positions of this entry's photos, read when the location picker opens.
+  const [photoPoints, setPhotoPoints] = useState<{ lat: number; lon: number }[]>([]);
+  const locationRef = useRef<EntryLocation | null>(location);
+  locationRef.current = location;
+  const onUpdateMetaRef = useRef(onUpdateMeta);
+  onUpdateMetaRef.current = onUpdateMeta;
+  const locationBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [title, setTitle] = useState(entry.title);
   const [journalDate, setJournalDate] = useState(entry.journal_date);
@@ -606,7 +637,7 @@ export default function JournalEditor({
       // thing in memory twice over.
       const sourcePath = window.electronAPI.mediaPathForFile(file);
       if (!sourcePath) {
-        setMediaError(`“${file.name}” couldn’t be read from disk — try copying it to this PC first.`);
+        setMediaError(`“${file.name}” couldn’t be read from disk — try copying it to ${THIS_DEVICE} first.`);
         continue;
       }
       try {
@@ -614,6 +645,19 @@ export default function JournalEditor({
         mediaRef.current.set(saved.id, { url: saved.url, kind: saved.kind, available: saved.available });
         insertFigure(saved.id, saved.kind);
         lastId = saved.id;
+        // A photo taken with location on gives a place-less entry its place,
+        // as Journal does. Read from the file here; nothing is looked up online.
+        if (saved.kind === 'image' && !locationRef.current) {
+          const point = await window.electronAPI.fileGeotag(sourcePath);
+          if (point && !locationRef.current) {
+            const place = await locationFromPoint(point.lat, point.lon);
+            // Still none? (One may have been picked while the name was found.)
+            if (!locationRef.current) {
+              locationRef.current = place;
+              onUpdateMetaRef.current({ location: place });
+            }
+          }
+        }
       } catch (err: any) {
         setMediaError(`“${file.name}” couldn’t be added: ${err?.message ?? 'unknown error'}`);
       }
@@ -963,12 +1007,50 @@ export default function JournalEditor({
     document.execCommand(command);
   };
 
+  /** Write a prompt in at the caret (or the end), then carry on below it. */
+  const insertPrompt = (prompt: string) => {
+    setPopover(null);
+    const root = contentRef.current;
+    if (!root || !loadedRef.current) return;
+    root.focus();
+    const sel = window.getSelection();
+    const saved = savedRangeRef.current;
+    if (saved && root.contains(saved.startContainer)) {
+      sel?.removeAllRanges();
+      sel?.addRange(saved);
+    } else {
+      const range = document.createRange();
+      range.selectNodeContents(root);
+      range.collapse(false);
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+    const lead = root.textContent?.trim() ? '<div><br></div>' : '';
+    document.execCommand(
+      'insertHTML',
+      false,
+      `${lead}<div><span style="${PROMPT_STYLE}">${escapeHtml(prompt)}</span></div><div><br></div>`
+    );
+    refreshBodyState();
+    queueSave();
+  };
+
+  /** The location picker offers the places the entry's photos were taken. */
+  const loadPhotoPoints = async () => {
+    const ids = [...mediaRef.current.entries()].filter(([, m]) => m.kind === 'image' && m.available).map(([id]) => id);
+    const points = (await Promise.all(ids.slice(0, 12).map((id) => window.electronAPI.mediaGeotag(id)))).filter(
+      (p): p is { lat: number; lon: number } => p !== null
+    );
+    setPhotoPoints(points);
+  };
+
   const togglePopover = (kind: PopoverState['kind'], opener: HTMLElement | null) => {
     if (!opener) return;
-    if (kind === 'format') {
+    if (kind === 'format' || kind === 'prompts') {
       rememberSelection();
-      syncActiveFormats();
+      if (kind === 'format') syncActiveFormats();
     }
+    if (kind === 'location') void loadPhotoPoints();
     setPopover((prev) => (prev?.kind === kind ? null : { kind, anchor: rectOf(opener), opener }));
   };
 
@@ -995,12 +1077,18 @@ export default function JournalEditor({
       onSelect: () => togglePopover('date', moreBtnRef.current),
     },
     {
+      label: location ? 'Edit Location…' : 'Add Location…',
+      icon: <MapPin size={17} />,
+      onSelect: () => togglePopover('location', locationBtnRef.current ?? moreBtnRef.current),
+    },
+    {
       label: 'Export Entry…',
       icon: <Share size={17} />,
       // The export reads the database, so the latest words go in first.
       onSelect: () => { void flushSave().then(onExport); },
     },
     { kind: 'separator' },
+    ...moveItems(notebooks, notebook.id, (id) => onUpdateMeta({ notebook_id: id })),
     { label: 'Delete Entry', icon: <Trash size={17} />, destructive: true, onSelect: onRequestDelete },
   ];
 
@@ -1023,10 +1111,10 @@ export default function JournalEditor({
               <ChevronLeft size={20} strokeWidth={2.2} />
             </button>
             <div className="glass-capsule" role="group" aria-label="History">
-              <button type="button" className="capsule-btn" onMouseDown={keepFocus} onClick={() => runHistory('undo')} aria-label="Undo" title="Undo (Ctrl+Z)">
+              <button type="button" className="capsule-btn" onMouseDown={keepFocus} onClick={() => runHistory('undo')} aria-label="Undo" title={`Undo (${keys('Z')})`}>
                 <Undo size={19} />
               </button>
-              <button type="button" className="capsule-btn" onMouseDown={keepFocus} onClick={() => runHistory('redo')} aria-label="Redo" title="Redo (Ctrl+Y)">
+              <button type="button" className="capsule-btn" onMouseDown={keepFocus} onClick={() => runHistory('redo')} aria-label="Redo" title={`Redo (${REDO_KEYS})`}>
                 <Redo size={19} />
               </button>
             </div>
@@ -1057,6 +1145,17 @@ export default function JournalEditor({
                 <Video size={21} />
               </button>
               <button
+                ref={locationBtnRef}
+                type="button"
+                className={`capsule-btn ${popover?.kind === 'location' ? 'is-active' : ''} ${location ? 'has-value' : ''}`}
+                onClick={(e) => togglePopover('location', e.currentTarget)}
+                disabled={!loaded}
+                aria-label={location ? `Location: ${location.name}` : 'Add location'}
+                title={location ? `Location: ${location.name}` : 'Add location'}
+              >
+                {location ? <MapPinFill size={19} /> : <MapPin size={20} />}
+              </button>
+              <button
                 type="button"
                 className={`capsule-btn ${popover?.kind === 'date' ? 'is-active' : ''}`}
                 onClick={(e) => togglePopover('date', e.currentTarget)}
@@ -1080,6 +1179,17 @@ export default function JournalEditor({
               title="Format text"
             >
               <span className="aa-glyph">Aa</span>
+            </button>
+            <button
+              type="button"
+              className={`glass-btn ${popover?.kind === 'prompts' ? 'is-active' : ''}`}
+              onMouseDown={keepFocus}
+              onClick={(e) => togglePopover('prompts', e.currentTarget)}
+              disabled={!loaded}
+              aria-label="Writing prompts"
+              title="Writing prompts"
+            >
+              <PromptPen size={20} />
             </button>
             <button
               ref={moreBtnRef}
@@ -1124,6 +1234,14 @@ export default function JournalEditor({
               {longDate(journalDate)}
               <span className="editor-date-time"> at {timeOf(journalDate)}</span>
             </button>
+            <span
+              className="editor-journal"
+              style={{ color: notebookColor(notebook.color) }}
+              title={`In ${notebook.name}`}
+            >
+              <JournalGlyph icon={notebook.icon} size={13} />
+              {notebooks.length > 1 && <span className="editor-journal-name">{notebook.name}</span>}
+            </span>
             <span className={`editor-status is-${saveState}`} aria-live="polite">
               {!edited && saveState === 'saved' ? null : saveState === 'error' ? (
                 <button type="button" className="editor-retry" onClick={() => { void flushSave(); }}>
@@ -1134,6 +1252,19 @@ export default function JournalEditor({
               )}
             </span>
           </div>
+
+          {location && (
+            <button
+              type="button"
+              className="editor-place"
+              onClick={(e) => togglePopover('location', e.currentTarget)}
+              title="Change or remove location"
+            >
+              <MapPinFill size={13} />
+              <span className="editor-place-name">{location.name}</span>
+              {location.detail && <span className="editor-place-detail">{location.detail}</span>}
+            </button>
+          )}
 
           <input
             ref={titleRef}
@@ -1232,6 +1363,32 @@ export default function JournalEditor({
           onCommand={runCommand}
           onDefaultColor={clearColor}
           onPickCustomColor={() => { void openPicker(colorInputRef.current); }}
+          onClose={() => setPopover(null)}
+          ignore={popover.opener}
+        />
+      )}
+
+      {popover?.kind === 'location' && (
+        <LocationPicker
+          anchor={popover.anchor}
+          current={location}
+          photoPoints={photoPoints}
+          onPick={(next) => {
+            setPopover(null);
+            locationRef.current = next;
+            onUpdateMeta({ location: next });
+          }}
+          onClose={() => setPopover(null)}
+          ignore={popover.opener}
+        />
+      )}
+
+      {popover?.kind === 'prompts' && (
+        <PromptsPopover
+          anchor={popover.anchor}
+          hasPhotos={mediaRef.current.size > 0}
+          hasPlace={!!location}
+          onPick={insertPrompt}
           onClose={() => setPopover(null)}
           ignore={popover.opener}
         />

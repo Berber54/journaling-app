@@ -6,6 +6,44 @@ export interface JournalEntry {
   created_at: string;
   updated_at: string;
   deleted: boolean;
+  // ── Protocol v3 ──
+  // Optional on the way in: clients older than v3 never send them, and a
+  // field that's missing leaves the stored value alone (see processSync).
+  // Always present on the way out.
+  notebook_id?: string | null;
+  bookmarked?: boolean;
+  location?: EntryLocation | null;
+}
+
+export interface EntryLocation {
+  name: string;
+  detail: string;
+  lat: number;
+  lon: number;
+}
+
+/** A journal entries are filed in (protocol v3). */
+export interface NotebookRecord {
+  id: string;
+  name: string;
+  color: string;
+  icon: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted: boolean;
+}
+
+export interface NotebookRow {
+  id: string;
+  user_id: string;
+  name: string;
+  color: string;
+  icon: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted: number;
 }
 
 // An image travelling over the sync protocol. `data` is a base64 data URL for a
@@ -56,6 +94,8 @@ export interface SyncRequest {
   /** v1 clients inline image bytes here. Still accepted, never sent back. */
   images?: SyncImage[];
   media?: MediaRecord[];
+  /** v3 clients only. */
+  notebooks?: NotebookRecord[];
 }
 
 export interface SyncResponse {
@@ -63,6 +103,8 @@ export interface SyncResponse {
   /** Always empty from a v2 server: bytes come from /api/media instead. */
   images: SyncImage[];
   media: MediaRecord[];
+  /** Always present from a v3 server — it's how clients recognise one. */
+  notebooks: NotebookRecord[];
   serverTimestamp: string;
   conflicts: ConflictRecord[];
 }
@@ -107,6 +149,9 @@ export interface JournalRow {
   created_at: string;
   updated_at: string;
   deleted: number;
+  notebook_id: string | null;
+  bookmarked: number;
+  location: string | null;
 }
 
 export interface ImageRow {

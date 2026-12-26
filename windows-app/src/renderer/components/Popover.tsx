@@ -64,6 +64,13 @@ export function Popover({ anchor, placement = 'bottom-start', onClose, ignore, c
     setPos({ left, top, above });
   }, [anchor, placement]);
 
+  // A field marked data-autofocus takes focus once the panel is showing; an
+  // invisible element can't be focused, so this waits for the placement.
+  const placed = pos !== null;
+  useEffect(() => {
+    if (placed) ref.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+  }, [placed]);
+
   // Keep the newest onClose without re-binding the listeners every render.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;

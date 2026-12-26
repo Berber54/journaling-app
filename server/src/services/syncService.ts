@@ -4,20 +4,58 @@ import type {
   ImageRow,
   JournalEntry,
   JournalRow,
+  EntryLocation,
   MediaRecord,
   MediaRow,
+  NotebookRecord,
+  NotebookRow,
   SyncImage,
   SyncRequest,
   SyncResponse,
 } from '../shared/types.js';
 import { kindForMime, removeBlob, writeBlob } from './mediaService.js';
 
-function rowToEntry(row: JournalRow): JournalEntry {
+function parseLocation(raw: string | null): EntryLocation | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as EntryLocation;
+    return Number.isFinite(v.lat) && Number.isFinite(v.lon)
+      ? { name: String(v.name ?? ''), detail: String(v.detail ?? ''), lat: v.lat, lon: v.lon }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function encodeLocation(loc: EntryLocation | null | undefined): string | null {
+  return loc ? JSON.stringify({ name: loc.name, detail: loc.detail, lat: loc.lat, lon: loc.lon }) : null;
+}
+
+/** A stored entry as it goes out — always with its v3 metadata (older clients ignore it). */
+export function entryFromRow(row: JournalRow): JournalEntry {
   return {
     id: row.id,
     title: row.title,
     content: row.content,
     journal_date: row.journal_date,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    deleted: row.deleted === 1,
+    notebook_id: row.notebook_id ?? null,
+    bookmarked: row.bookmarked === 1,
+    location: parseLocation(row.location),
+  };
+}
+
+const rowToEntry = entryFromRow;
+
+function rowToNotebook(row: NotebookRow): NotebookRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    icon: row.icon,
+    sort_order: row.sort_order,
     created_at: row.created_at,
     updated_at: row.updated_at,
     deleted: row.deleted === 1,
@@ -113,6 +151,7 @@ export async function processSync(userId: string, syncRequest: SyncRequest): Pro
   const responseEntries: JournalEntry[] = [];
   const responseImages: SyncImage[] = [];
   const responseMedia: MediaRecord[] = [];
+  const responseNotebooks: NotebookRecord[] = [];
   const conflicts: ConflictRecord[] = [];
   const processedIds = new Set<string>();
   const processedImageIds = new Set<string>();
@@ -141,10 +180,18 @@ export async function processSync(userId: string, syncRequest: SyncRequest): Pro
         const serverTime = new Date(serverRow.updated_at).getTime();
 
         if (clientTime > serverTime) {
+          // A v3 field the client left out (an older app) keeps the server's
+          // value: editing an entry on an old device must not unfile it,
+          // unbookmark it or take it off the map.
+          const notebookId = clientEntry.notebook_id !== undefined ? clientEntry.notebook_id : serverRow.notebook_id;
+          const bookmarked =
+            clientEntry.bookmarked !== undefined ? (clientEntry.bookmarked ? 1 : 0) : serverRow.bookmarked;
+          const location = clientEntry.location !== undefined ? encodeLocation(clientEntry.location) : serverRow.location;
           db.prepare(
             `UPDATE journals
              SET title = ?, content = ?, journal_date = ?,
-                 created_at = ?, updated_at = ?, deleted = ?
+                 created_at = ?, updated_at = ?, deleted = ?,
+                 notebook_id = ?, bookmarked = ?, location = ?
              WHERE id = ? AND user_id = ?`
           ).run(
             clientEntry.title,
@@ -153,6 +200,9 @@ export async function processSync(userId: string, syncRequest: SyncRequest): Pro
             clientEntry.created_at,
             clientEntry.updated_at,
             clientEntry.deleted ? 1 : 0,
+            notebookId,
+            bookmarked,
+            location,
             clientEntry.id,
             userId
           );
@@ -175,8 +225,9 @@ export async function processSync(userId: string, syncRequest: SyncRequest): Pro
         }
       } else {
         db.prepare(
-          `INSERT INTO journals (id, user_id, title, content, journal_date, created_at, updated_at, deleted)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO journals (id, user_id, title, content, journal_date, created_at, updated_at, deleted,
+             notebook_id, bookmarked, location)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           clientEntry.id,
           userId,
@@ -185,7 +236,10 @@ export async function processSync(userId: string, syncRequest: SyncRequest): Pro
           clientEntry.journal_date,
           clientEntry.created_at,
           clientEntry.updated_at,
-          clientEntry.deleted ? 1 : 0
+          clientEntry.deleted ? 1 : 0,
+          clientEntry.notebook_id ?? null,
+          clientEntry.bookmarked ? 1 : 0,
+          encodeLocation(clientEntry.location)
         );
       }
     }
@@ -348,6 +402,44 @@ export async function processSync(userId: string, syncRequest: SyncRequest): Pro
         responseMedia.push(rowToMedia(row));
       }
     }
+
+    // ─── Journals (v3) ───────────────────────────────────────
+    // Same last-write-wins as entries. Sent back to every client (even one
+    // that sent none): the field's presence is how a client knows the server
+    // speaks v3. Older clients never read it.
+    const processedNotebookIds = new Set<string>();
+    for (const nb of syncRequest.notebooks ?? []) {
+      processedNotebookIds.add(nb.id);
+      const serverNb = db
+        .prepare('SELECT * FROM notebooks WHERE id = ? AND user_id = ?')
+        .get(nb.id, userId) as NotebookRow | undefined;
+      if (serverNb) {
+        const clientTime = new Date(nb.updated_at).getTime();
+        const serverTime = new Date(serverNb.updated_at).getTime();
+        if (clientTime > serverTime) {
+          db.prepare(
+            `UPDATE notebooks SET name = ?, color = ?, icon = ?, sort_order = ?, created_at = ?, updated_at = ?, deleted = ?
+             WHERE id = ? AND user_id = ?`
+          ).run(nb.name, nb.color, nb.icon, nb.sort_order, nb.created_at, nb.updated_at, nb.deleted ? 1 : 0, nb.id, userId);
+        } else if (serverTime > clientTime) {
+          responseNotebooks.push(rowToNotebook(serverNb));
+        }
+      } else {
+        db.prepare(
+          `INSERT INTO notebooks (id, user_id, name, color, icon, sort_order, created_at, updated_at, deleted)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(nb.id, userId, nb.name, nb.color, nb.icon, nb.sort_order, nb.created_at, nb.updated_at, nb.deleted ? 1 : 0);
+      }
+    }
+
+    const serverNotebooks = (
+      syncRequest.lastSyncTimestamp
+        ? db.prepare('SELECT * FROM notebooks WHERE user_id = ? AND updated_at > ?').all(userId, syncRequest.lastSyncTimestamp)
+        : db.prepare('SELECT * FROM notebooks WHERE user_id = ?').all(userId)
+    ) as NotebookRow[];
+    for (const row of serverNotebooks) {
+      if (!processedNotebookIds.has(row.id)) responseNotebooks.push(rowToNotebook(row));
+    }
   });
 
   syncTransaction();
@@ -364,6 +456,7 @@ export async function processSync(userId: string, syncRequest: SyncRequest): Pro
     // won't learn about media added elsewhere until it upgrades.
     images: responseImages,
     media: responseMedia,
+    notebooks: responseNotebooks,
     serverTimestamp: new Date().toISOString(),
     conflicts,
   };
