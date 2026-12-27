@@ -71,14 +71,10 @@ export async function readStatus(row: MediaRow): Promise<MediaStatus> {
   return { id: row.id, bytes: row.bytes, uploaded: partial ?? 0, complete: false };
 }
 
-// One upload at a time per media id. Two clients appending to the same part
-// file would interleave their chunks and produce a corrupt blob that only the
-// final sha256 check would catch — after wasting the whole transfer.
+// One upload at a time per file. Two clients appending to the same part file
+// would interleave their chunks and produce a corrupt blob that only the final
+// sha256 check would catch — after wasting the whole transfer.
 const uploadsInFlight = new Set<string>();
-
-export function isUploading(id: string): boolean {
-  return uploadsInFlight.has(id);
-}
 
 export class MediaTransferError extends Error {
   constructor(
@@ -107,11 +103,12 @@ export async function appendChunk(row: MediaRow, offset: number, body: Readable)
       `File is ${row.bytes} bytes; this server accepts at most ${config.maxMediaBytes}`
     );
   }
-  if (uploadsInFlight.has(row.id)) {
+  const part = partPath(row.user_id, row.id);
+  if (uploadsInFlight.has(part)) {
     throw new MediaTransferError(409, 'UPLOAD_IN_FLIGHT', 'Another upload for this file is in progress');
   }
 
-  uploadsInFlight.add(row.id);
+  uploadsInFlight.add(part);
   try {
     await ensureUserDir(row.user_id);
     const current = await readStatus(row);
@@ -129,7 +126,6 @@ export async function appendChunk(row: MediaRow, offset: number, body: Readable)
       );
     }
 
-    const part = partPath(row.user_id, row.id);
     // Cap the write at the declared size so a client can't grow a file
     // unbounded past the length its metadata (and sha256) promised.
     const remaining = row.bytes - current.uploaded;
@@ -170,7 +166,7 @@ export async function appendChunk(row: MediaRow, offset: number, body: Readable)
 
     return await finalize(row);
   } finally {
-    uploadsInFlight.delete(row.id);
+    uploadsInFlight.delete(part);
   }
 }
 
@@ -222,6 +218,19 @@ export function openBlob(row: MediaRow, start: number, end: number): fs.ReadStre
 }
 
 // ─── Writing whole files (migration + legacy clients) ────────
+
+/** `data:image/png;base64,AAAA…` → mime + bytes, or null if it can't be read. */
+export function parseDataUrl(data: string): { mime: string; buf: Buffer } | null {
+  const match = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(data);
+  if (!match) return null;
+  const [, rawMime, isBase64, payload] = match;
+  try {
+    const buf = isBase64 ? Buffer.from(payload, 'base64') : Buffer.from(decodeURIComponent(payload), 'utf8');
+    return buf.length > 0 ? { mime: rawMime || 'application/octet-stream', buf } : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Store bytes we already hold in memory, e.g. a decoded base64 image. */
 export async function writeBlob(userId: string, id: string, data: Buffer): Promise<string> {

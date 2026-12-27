@@ -1,0 +1,6 @@
+# These run on Linux, which can't use Windows line endings. Without this, a copy
+# made from a Windows checkout to the Raspberry Pi wouldn't start.
+*.sh          text eol=lf
+*.service     text eol=lf
+*.desktop     text eol=lf
+.env.example  text eol=lf

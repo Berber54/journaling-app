@@ -107,53 +107,33 @@ custom_journal/
 
 ### 1. Set Up the Server (Raspberry Pi)
 
+Copy the `server/` folder to the Raspberry Pi — anywhere, such as your home folder — and run the installer in it:
+
 ```bash
-# On your Raspberry Pi:
-cd /opt
-sudo mkdir journal_server && sudo chown $USER:$USER journal_server
-cd journal_server
-
-# Copy the server/ folder contents here, then:
-npm install
-npm run build
-
-# Configure environment
-cp .env.example .env
-nano .env  # Set JWT_SECRET, PORT (default 3377), etc.
-           # MEDIA_PATH is where photo/video bytes go (default ./data/media) —
-           # point it at an external SSD if your SD card is small.
-           # MAX_MEDIA_BYTES caps a single file (default 2 GB).
-
-# Install as a systemd service
-sudo cp scripts/journal_server.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable journal_server
-sudo systemctl start journal_server
-
-# .env is read once, at startup, and only the copy in this directory counts —
-# so after any later edit to it:
-sudo systemctl restart journal_server
-
-# Verify
-curl http://localhost:3377/api/health
-# → {"status":"ok","version":"1.1.1","uptime":...}
+cd server
+./scripts/install.sh
 ```
+
+It builds the server, installs it to `/opt/journal_server`, writes the settings file `.env` with a random `JWT_SECRET`, and starts it as a systemd service that comes back after a reboot. At the end it prints the server URL to put in the apps' Settings. To check on it later:
+
+```bash
+curl http://localhost:3377/api/health
+# → {"status":"ok","version":"1.2.0","uptime":...}
+```
+
+The settings are explained in `/opt/journal_server/.env`: the port, where photos and videos go (`MEDIA_PATH` — point it at an external SSD if your SD card is small), and the largest file accepted. They're read once, at startup, so after changing one run `sudo systemctl restart journal_server`.
 
 #### Updating the server
 
-Journals, bookmarks and places need server **1.1** or later. Copy the new `server/` files over the old ones (keep your `.env` and `data/`), then:
+Copy the new `server/` folder over and run `./scripts/install.sh` again. It replaces the program and leaves your `.env` and `data/` alone. (If you set the server up some other way, copy the new files over the old ones, then run `npm install`, `npm run build` and restart it.)
 
-```bash
-npm install
-npm run build
-sudo systemctl restart journal_server
-```
+On its first start, before it changes anything, server **1.2** copies its database to `backups/journals-before-v1.2-<time>.db` in the same folder as the database. If it can't write that copy, it refuses to start rather than touch the original.
 
-On its first start, before it changes anything, the new server copies its database to `backups/journals-before-v3-<time>.db` in the same folder as the database. If it can't write that copy, it refuses to start rather than touch the original.
-
-Update the server before or along with the apps. Until it's updated, the apps keep syncing entries, photos and videos, but journals, bookmarks and places stay on the device where you made them, and **Settings → Sync** says the server needs updating. Once it's updated they're sent automatically.
+Update the server before or along with the apps. An older server still syncs, with two limits: an entry written offline may never reach your other devices if they synced in the meantime (fixed in 1.2, which also sends the ones that were missed), and before 1.1 journals, bookmarks and places stay on the device where you made them.
 
 > **Backups:** back up both the database (`DB_PATH`) *and* the media directory (`MEDIA_PATH`). Metadata without blobs leaves every device showing placeholders that never resolve; blobs without metadata are unaddressable files named by UUID.
+>
+> **Restoring, or moving to another server:** log in again on each device, in **Settings → Sync**. That makes it compare everything with the server and send whatever the server doesn't have.
 
 ### 2. Build a Desktop App
 
@@ -321,6 +301,8 @@ Uninstalling leaves `~/.config/Journal/` alone — your entries and media surviv
   5. Right after login or account registration
 
 When offline, all changes are saved locally with `synced=0`. When the network returns they are pushed automatically. If a conflict exists (same entry edited on two devices), the version with the later `updated_at` wins.
+
+Every record has two times. `updated_at` is when it was edited, by the clock of the device it was edited on; it decides which version wins. `changed_at` is when it last changed on the server, by the server's own clock; it decides what a device is sent, which is everything that changed since that device last synced. They have to be separate: an entry written offline on Monday that reaches the server on Friday has an old `updated_at`, but it's still news to your other devices.
 
 **Photos and video sync in two phases** (protocol v2):
 

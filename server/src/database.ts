@@ -3,16 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
 
-const dbDir = path.dirname(config.dbPath);
-if (!fs.existsSync(dbDir)) {
-  fs.mkdirSync(dbDir, { recursive: true });
-}
+fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
 
 const db: Database.Database = new Database(config.dbPath);
-
 db.pragma('journal_mode = WAL');
 db.pragma('busy_timeout = 5000');
-db.pragma('foreign_keys = ON');
+
+// ─── Tables ──────────────────────────────────────────────────
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
@@ -22,109 +19,145 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
   );
 
-  CREATE TABLE IF NOT EXISTS journals (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
+  -- One row: the latest time given out by nextStamp(), below.
+  CREATE TABLE IF NOT EXISTS sync_clock (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last TEXT NOT NULL
+  );
+`);
+
+/** The tables that sync, each with the columns of its own. */
+const SYNCED_TABLES = {
+  // Entries. (An entry is called a journal everywhere on the server.)
+  journals: `
     title TEXT NOT NULL DEFAULT '',
     content TEXT NOT NULL DEFAULT '',
     journal_date TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    deleted INTEGER NOT NULL DEFAULT 0,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_journals_user_id ON journals(user_id);
-  CREATE INDEX IF NOT EXISTS idx_journals_updated_at ON journals(updated_at);
-  CREATE INDEX IF NOT EXISTS idx_journals_user_updated ON journals(user_id, updated_at);
-
-  -- Image bytes (base64 data URLs). Mirrors the client's journal_images table
-  -- but scoped by user_id so images sync across all of an account's devices.
-  -- Uses the same sync bookkeeping as journals: updated_at is the LWW clock and
-  -- deleted=1 is a tombstone (with the bytes cleared) so removals propagate.
-  CREATE TABLE IF NOT EXISTS journal_images (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    journal_id TEXT NOT NULL,
-    data TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    deleted INTEGER NOT NULL DEFAULT 0,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_images_user_updated ON journal_images(user_id, updated_at);
-  CREATE INDEX IF NOT EXISTS idx_images_journal ON journal_images(journal_id);
-
-  -- Media metadata (protocol v2). The bytes live on disk under config.mediaPath,
-  -- never in this database and never inside a sync payload — that is what lets
-  -- an entry carry video. Rows sync with the same last-write-wins bookkeeping as
-  -- journals: updated_at is the clock, deleted=1 is a tombstone.
-  CREATE TABLE IF NOT EXISTS media (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
+    notebook_id TEXT,
+    bookmarked INTEGER NOT NULL DEFAULT 0,
+    location TEXT`,
+  // The journals that entries are filed in, "notebooks" in code.
+  notebooks: `
+    name TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT 'purple',
+    icon TEXT NOT NULL DEFAULT 'book',
+    sort_order INTEGER NOT NULL DEFAULT 0`,
+  // What photos and videos exist. Their bytes are files under config.mediaPath.
+  media: `
     journal_id TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'image',
     mime TEXT NOT NULL DEFAULT 'application/octet-stream',
     bytes INTEGER NOT NULL DEFAULT 0,
-    sha256 TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    deleted INTEGER NOT NULL DEFAULT 0,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-  );
+    sha256 TEXT NOT NULL DEFAULT ''`,
+  // Version 1's photos, as base64 text. Only version 1 apps still use it.
+  journal_images: `
+    journal_id TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT ''`,
+};
 
-  CREATE INDEX IF NOT EXISTS idx_media_user_updated ON media(user_id, updated_at);
-  CREATE INDEX IF NOT EXISTS idx_media_journal ON media(journal_id);
+export type SyncedTable = keyof typeof SYNCED_TABLES;
 
-  -- Journals an account files its entries into (protocol v3). "Notebook" in
-  -- code, because an *entry* is already called a journal everywhere here.
-  -- Keyed per user: every device creates the default journal under the same
-  -- fixed id, so the id alone is not unique across accounts.
-  CREATE TABLE IF NOT EXISTS notebooks (
-    id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    name TEXT NOT NULL DEFAULT '',
-    color TEXT NOT NULL DEFAULT 'purple',
-    icon TEXT NOT NULL DEFAULT 'book',
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    deleted INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (user_id, id),
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_notebooks_user_updated ON notebooks(user_id, updated_at);
-`);
-
-// ─── Migration: protocol v3 entry metadata ───────────────────
-// Three additive columns on journals — which journal an entry is filed in,
-// whether it's bookmarked, and its place. Nothing stored is rewritten; a
-// database that already holds entries is backed up first, and the server
-// refuses to start rather than alter a database it couldn't back up.
-{
-  const cols = (db.prepare('PRAGMA table_info(journals)').all() as { name: string }[]).map((c) => c.name);
-  const missing = ['notebook_id', 'bookmarked', 'location'].filter((c) => !cols.includes(c));
-  if (missing.length > 0) {
-    const { n } = db.prepare('SELECT COUNT(*) AS n FROM journals').get() as { n: number };
-    if (n > 0) {
-      const dir = path.join(path.dirname(config.dbPath), 'backups');
-      fs.mkdirSync(dir, { recursive: true });
-      const target = path.join(dir, `journals-before-v3-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
-      db.prepare('VACUUM INTO ?').run(target);
-      console.log(`[database] Backup written to ${target}`);
-    }
-    db.transaction(() => {
-      if (missing.includes('notebook_id')) db.exec('ALTER TABLE journals ADD COLUMN notebook_id TEXT');
-      if (missing.includes('bookmarked')) db.exec('ALTER TABLE journals ADD COLUMN bookmarked INTEGER NOT NULL DEFAULT 0');
-      if (missing.includes('location')) db.exec('ALTER TABLE journals ADD COLUMN location TEXT');
-    })();
-    console.log(`[database] Added ${missing.join(', ')} to journals (protocol v3)`);
-  }
+/**
+ * Every synced table also has the same bookkeeping columns:
+ *
+ *   updated_at  when the record was edited, by the clock of the device it was
+ *               edited on. If two copies differ, the later one wins.
+ *   changed_at  when it last changed *here*, by this server's clock. A device is
+ *               sent whatever changed since its last sync. It can't go by
+ *               updated_at: an entry written offline on Monday that arrives on
+ *               Friday would look too old to send to anyone.
+ *   deleted     1 once it's deleted. The row stays, so every device hears of it.
+ *
+ * An id only has to be unique within an account, so the same journal can be
+ * synced to two accounts.
+ */
+function createTable(table: SyncedTable): void {
+  db.exec(`
+    CREATE TABLE ${table} (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      ${SYNCED_TABLES[table]},
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      changed_at TEXT NOT NULL,
+      deleted INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, id)
+    );
+    CREATE INDEX idx_${table}_changed ON ${table}(user_id, changed_at);
+  `);
 }
 
+// ─── The sync clock ──────────────────────────────────────────
+
+/** The latest time nextStamp() has given out ('' before the first). */
+export function lastStamp(): string {
+  return (db.prepare('SELECT last FROM sync_clock').pluck().get() as string | undefined) ?? '';
+}
+
+/**
+ * The time to put on the next change stored here. It's always later than every
+ * one before it, even if the computer's clock has gone back (a Raspberry Pi's
+ * can, after a power cut), so "everything changed since X" never skips a change.
+ */
+export function nextStamp(): string {
+  const stamp = new Date(Math.max(Date.now(), (Date.parse(lastStamp()) || 0) + 1)).toISOString();
+  db.prepare('INSERT OR REPLACE INTO sync_clock (id, last) VALUES (1, ?)').run(stamp);
+  return stamp;
+}
+
+// ─── Making the tables, or upgrading an older version's ──────
+// Tables made before version 1.2 have no changed_at, and their ids are unique
+// across every account. SQLite can't change a table's key, so each old table is
+// renamed, its rows are copied into a new one, and then it's dropped. All of it
+// is one transaction, after a backup: if anything fails, nothing has changed.
+
+const columnsOf = (table: string) => (db.pragma(`table_info(${table})`) as { name: string }[]).map((c) => c.name);
+const countRows = (table: string) => db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get() as number;
+
+function backUp(): void {
+  const dir = path.join(path.dirname(config.dbPath), 'backups');
+  fs.mkdirSync(dir, { recursive: true });
+  const target = path.join(dir, `journals-before-v1.2-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+  db.prepare('VACUUM INTO ?').run(target); // if this throws, the server doesn't start
+  console.log(`[database] Backup written to ${target}`);
+}
+
+/**
+ * Which upgraded rows are sent to every device once more, so that anything an
+ * older server failed to pass on arrives at last. Not a file still being
+ * uploaded (told about it again, an older app would think its upload was done),
+ * and not version 1's photos, which are large and which no newer app reads.
+ */
+const SEND_AGAIN: Record<SyncedTable, string> = {
+  journals: '1',
+  notebooks: '1',
+  media: 'deleted = 1 OR file_exists(user_id, id)',
+  journal_images: '0',
+};
+db.function('file_exists', (userId, id) => (fs.existsSync(path.join(config.mediaPath, String(userId), String(id))) ? 1 : 0));
+
+const tables = Object.keys(SYNCED_TABLES) as SyncedTable[];
+const outdated = tables.filter((table) => columnsOf(table).length > 0 && !columnsOf(table).includes('changed_at'));
+if (outdated.some((table) => countRows(table) > 0)) backUp();
+
+db.pragma('foreign_keys = OFF'); // so that every row is copied exactly as it is
+db.transaction(() => {
+  for (const table of tables) {
+    if (columnsOf(table).length === 0) createTable(table);
+    if (!outdated.includes(table)) continue;
+
+    const columns = columnsOf(table).join(', ');
+    db.exec(`ALTER TABLE ${table} RENAME TO old_${table}`);
+    createTable(table);
+    db.exec(`INSERT INTO ${table} (${columns}, changed_at) SELECT ${columns}, updated_at FROM old_${table}`);
+    if (countRows(table) !== countRows(`old_${table}`)) throw new Error(`Upgrading ${table} would have lost rows, so it was undone`);
+    db.prepare(`UPDATE ${table} SET changed_at = ? WHERE ${SEND_AGAIN[table]}`).run(nextStamp());
+    db.exec(`DROP TABLE old_${table}`);
+    console.log(`[database] Upgraded ${table} (${countRows(table)} rows)`);
+  }
+})();
+db.pragma('foreign_keys = ON');
+
 console.log(`[database] Connected to SQLite at ${config.dbPath}`);
-console.log('[database] WAL mode enabled, busy_timeout=5000ms');
 
 export default db;

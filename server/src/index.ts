@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -38,6 +39,16 @@ app.use('/api/health', healthRouter);
 app.use('/api/sync', syncRouter);
 
 app.use(errorHandler);
+
+// Better to say at once that photos can't be stored than to fail on every upload.
+try {
+  fs.mkdirSync(config.mediaPath, { recursive: true });
+  fs.accessSync(config.mediaPath, fs.constants.W_OK);
+} catch (err) {
+  console.error(`FATAL: can't write to MEDIA_PATH (${config.mediaPath}): ${(err as Error).message}`);
+  console.error('If the server runs as a systemd service, that folder must also be listed in its ReadWritePaths.');
+  process.exit(1);
+}
 
 // Lift any v1 base64 images into the blob store before accepting traffic, so a
 // client can never sync against a half-migrated set of media rows.

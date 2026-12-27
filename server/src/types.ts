@@ -102,12 +102,15 @@ export interface SyncRequest {
 
 export interface SyncResponse {
   entries: JournalEntry[];
-  /** Always empty from a v2 server: bytes come from /api/media instead. */
+  /** v1 apps only. To any newer app this is empty: bytes come from /api/media instead. */
   images: SyncImage[];
   media: MediaRecord[];
   /** Always present from a v3 server — it's how clients recognise one. */
   notebooks: NotebookRecord[];
+  /** When this sync happened, by the server's clock. The device sends it back next time. */
   serverTimestamp: string;
+  /** True if this is everything the server has, not only what changed since the last sync. */
+  complete: boolean;
   conflicts: ConflictRecord[];
 }
 

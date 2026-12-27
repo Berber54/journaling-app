@@ -1,7 +1,6 @@
 [Unit]
 Description=Custom Journal Sync Server
 After=network.target
-Documentation=https://github.com/your-user/custom-journal
 
 [Service]
 Type=simple
@@ -14,11 +13,13 @@ RestartSec=5
 StandardOutput=journal
 StandardError=journal
 Environment=NODE_ENV=production
-Environment=PORT=3377
+# The other settings, the port included, are in /opt/journal_server/.env
 
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
+# The only folders the server may write to. If .env keeps the database or the
+# photos somewhere else (an external disk, say), add that folder here too.
 ReadWritePaths=/opt/journal_server/data /opt/journal_server/logs
 PrivateTmp=true
 

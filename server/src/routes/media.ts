@@ -1,3 +1,4 @@
+import { pipeline } from 'node:stream/promises';
 import { type Request, type Response, type NextFunction, Router } from 'express';
 import { authMiddleware } from '../middleware/auth.js';
 import {
@@ -8,6 +9,7 @@ import {
   readStatus,
 } from '../services/mediaService.js';
 import { AppError } from '../middleware/errorHandler.js';
+import type { MediaRow } from '../types.js';
 
 /**
  * Byte transfer for photos and videos.
@@ -98,6 +100,22 @@ function parseRange(header: string | undefined, size: number): { start: number; 
   return { start, end };
 }
 
+/**
+ * Send part of a file. If the device hangs up halfway or the file can't be read,
+ * pipeline() closes both ends; the device resumes from where it got to next time.
+ */
+async function sendBytes(row: MediaRow, start: number, end: number, res: Response): Promise<void> {
+  if (end < start) { // an empty file
+    res.end();
+    return;
+  }
+  try {
+    await pipeline(openBlob(row, start, end), res);
+  } catch (err) {
+    console.warn(`[media] Sending ${row.id} stopped early: ${(err as Error).message}`);
+  }
+}
+
 mediaRouter.get('/:id', authMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const row = requireRow(req);
@@ -126,7 +144,7 @@ mediaRouter.get('/:id', authMiddleware, async (req: Request, res: Response, next
 
     if (!range) {
       res.setHeader('Content-Length', String(row.bytes));
-      openBlob(row, 0, row.bytes - 1).pipe(res);
+      await sendBytes(row, 0, row.bytes - 1, res);
       return;
     }
 
@@ -139,7 +157,7 @@ mediaRouter.get('/:id', authMiddleware, async (req: Request, res: Response, next
     res.status(206);
     res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${row.bytes}`);
     res.setHeader('Content-Length', String(range.end - range.start + 1));
-    openBlob(row, range.start, range.end).pipe(res);
+    await sendBytes(row, range.start, range.end, res);
   } catch (err) {
     next(err);
   }

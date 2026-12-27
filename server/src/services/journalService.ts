@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import db from '../database.js';
+import db, { nextStamp } from '../database.js';
 import { entryFromRow } from './syncService.js';
 import { AppError } from '../middleware/errorHandler.js';
 import type { JournalEntry, JournalRow } from '../types.js';
@@ -25,7 +25,7 @@ export function getAllJournals(userId: string, since?: string): JournalEntry[] {
 
   if (since) {
     rows = db
-      .prepare('SELECT * FROM journals WHERE user_id = ? AND updated_at > ? ORDER BY journal_date DESC')
+      .prepare('SELECT * FROM journals WHERE user_id = ? AND changed_at > ? ORDER BY journal_date DESC')
       .all(userId, since) as JournalRow[];
   } else {
     rows = db.prepare('SELECT * FROM journals WHERE user_id = ? ORDER BY journal_date DESC').all(userId) as JournalRow[];
@@ -49,15 +49,15 @@ export function getJournalById(userId: string, id: string): JournalEntry {
 export function createJournal(userId: string, entry: z.infer<typeof createJournalSchema>): JournalEntry {
   const parsed = createJournalSchema.parse(entry);
 
-  const existing = db.prepare('SELECT id FROM journals WHERE id = ?').get(parsed.id);
+  const existing = db.prepare('SELECT id FROM journals WHERE id = ? AND user_id = ?').get(parsed.id, userId);
   if (existing) {
     throw new AppError(409, 'CONFLICT', 'Journal with this ID already exists');
   }
 
   db.prepare(
-    `INSERT INTO journals (id, user_id, title, content, journal_date, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(parsed.id, userId, parsed.title, parsed.content, parsed.journal_date, parsed.created_at, parsed.updated_at);
+    `INSERT INTO journals (id, user_id, title, content, journal_date, created_at, updated_at, changed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(parsed.id, userId, parsed.title, parsed.content, parsed.journal_date, parsed.created_at, parsed.updated_at, nextStamp());
 
   return getJournalById(userId, parsed.id);
 }
@@ -90,8 +90,8 @@ export function updateJournal(
     values.push(parsed.journal_date);
   }
 
-  setClauses.push('updated_at = ?');
-  values.push(parsed.updated_at, id, userId);
+  setClauses.push('updated_at = ?', 'changed_at = ?');
+  values.push(parsed.updated_at, nextStamp(), id, userId);
 
   db.prepare(`UPDATE journals SET ${setClauses.join(', ')} WHERE id = ? AND user_id = ?`).run(...values);
 
@@ -106,7 +106,7 @@ export function deleteJournal(userId: string, id: string): { id: string; deleted
 
   const now = new Date().toISOString();
 
-  db.prepare('UPDATE journals SET deleted = 1, updated_at = ? WHERE id = ? AND user_id = ?').run(now, id, userId);
+  db.prepare('UPDATE journals SET deleted = 1, updated_at = ?, changed_at = ? WHERE id = ? AND user_id = ?').run(now, nextStamp(), id, userId);
 
   return { id, deleted: true, updated_at: now };
 }
