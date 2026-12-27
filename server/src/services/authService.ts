@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import db from '../database.js';
 import { AppError } from '../middleware/errorHandler.js';
-import type { AuthResponse, UserRow } from '../shared/types.js';
+import type { AuthResponse, UserRow } from '../types.js';
 
 export const registerSchema = z.object({
   username: z

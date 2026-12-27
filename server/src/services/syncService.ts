@@ -1,18 +1,51 @@
 import db from '../database.js';
 import type {
   ConflictRecord,
+  EntryLocation,
   ImageRow,
   JournalEntry,
   JournalRow,
   MediaRecord,
   MediaRow,
+  NotebookRecord,
+  NotebookRow,
   SyncImage,
   SyncRequest,
   SyncResponse,
-} from '../shared/types.js';
+} from '../types.js';
 import { kindForMime, removeBlob, writeBlob } from './mediaService.js';
 
-function rowToEntry(row: JournalRow): JournalEntry {
+/**
+ * The sync protocol. A device sends what changed on it since its last sync and
+ * gets back what changed here. Every kind of record is reconciled the same
+ * way, "last write wins": whichever copy has the later `updated_at` is kept.
+ *
+ * Every protocol version is still accepted, so an old app keeps syncing:
+ *   v1  photos travel inside the payload, base64-encoded (`images`)
+ *   v2  photos and videos are `media` records; their bytes move over /api/media
+ *   v3  adds journals (`notebooks`) and each entry's journal, bookmark and place
+ */
+
+// ─── Stored rows ↔ what travels ──────────────────────────────
+
+function parseLocation(raw: string | null): EntryLocation | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as EntryLocation;
+    return Number.isFinite(v.lat) && Number.isFinite(v.lon)
+      ? { name: String(v.name ?? ''), detail: String(v.detail ?? ''), lat: v.lat, lon: v.lon }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function encodeLocation(loc: EntryLocation | null | undefined): string | null {
+  return loc ? JSON.stringify({ name: loc.name, detail: loc.detail, lat: loc.lat, lon: loc.lon }) : null;
+}
+
+/** A stored entry as it goes out, always with its v3 fields (older apps ignore them). */
+export function entryFromRow(row: JournalRow): JournalEntry {
   return {
     id: row.id,
     title: row.title,
@@ -21,10 +54,26 @@ function rowToEntry(row: JournalRow): JournalEntry {
     created_at: row.created_at,
     updated_at: row.updated_at,
     deleted: row.deleted === 1,
+    notebook_id: row.notebook_id ?? null,
+    bookmarked: row.bookmarked === 1,
+    location: parseLocation(row.location),
   };
 }
 
-function rowToImage(row: ImageRow): SyncImage {
+function notebookFromRow(row: NotebookRow): NotebookRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    icon: row.icon,
+    sort_order: row.sort_order,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    deleted: row.deleted === 1,
+  };
+}
+
+function imageFromRow(row: ImageRow): SyncImage {
   return {
     id: row.id,
     journal_id: row.journal_id,
@@ -35,7 +84,7 @@ function rowToImage(row: ImageRow): SyncImage {
   };
 }
 
-function rowToMedia(row: MediaRow): MediaRecord {
+function mediaFromRow(row: MediaRow): MediaRecord {
   return {
     id: row.id,
     journal_id: row.journal_id,
@@ -47,6 +96,24 @@ function rowToMedia(row: MediaRow): MediaRecord {
     updated_at: row.updated_at,
     deleted: row.deleted === 1,
   };
+}
+
+// ─── Helpers ─────────────────────────────────────────────────
+
+/** Which copy is newer under last-write-wins (null when they're the same age). */
+function newerSide(clientUpdatedAt: string, serverUpdatedAt: string): 'client' | 'server' | null {
+  const client = new Date(clientUpdatedAt).getTime();
+  const server = new Date(serverUpdatedAt).getTime();
+  return client > server ? 'client' : server > client ? 'server' : null;
+}
+
+/** A table's rows changed since the device last synced (every row on its first sync). */
+function changedSince<Row>(table: 'journals' | 'journal_images' | 'media' | 'notebooks', userId: string, since: string | null): Row[] {
+  return (
+    since
+      ? db.prepare(`SELECT * FROM ${table} WHERE user_id = ? AND updated_at > ?`).all(userId, since)
+      : db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).all(userId)
+  ) as Row[];
 }
 
 /** `data:image/png;base64,AAAA…` → mime + bytes. */
@@ -63,308 +130,260 @@ function parseDataUrl(data: string): { mime: string; buf: Buffer } | null {
 }
 
 /**
- * A v1 client still inlines image bytes in the sync payload. Rather than let
- * those photos exist only in the old table, write them into the blob store too
- * so v2 devices see them like any other media.
+ * A v1 app still puts photo bytes in the sync payload. Rather than let those
+ * photos exist only in the old table, write them into the blob store too, so
+ * newer devices see them like any other media.
  */
 async function adoptLegacyImages(userId: string, images: SyncImage[]): Promise<MediaRecord[]> {
   const adopted: MediaRecord[] = [];
-
   for (const image of images) {
     const existing = db.prepare('SELECT id FROM media WHERE id = ? AND user_id = ?').get(image.id, userId);
     if (existing) continue;
 
+    const base = { id: image.id, journal_id: image.journal_id, created_at: image.created_at, updated_at: image.updated_at };
     if (image.deleted || !image.data) {
-      adopted.push({
-        id: image.id,
-        journal_id: image.journal_id,
-        kind: 'image',
-        mime: 'application/octet-stream',
-        bytes: 0,
-        sha256: '',
-        created_at: image.created_at,
-        updated_at: image.updated_at,
-        deleted: true,
-      });
+      adopted.push({ ...base, kind: 'image', mime: 'application/octet-stream', bytes: 0, sha256: '', deleted: true });
       continue;
     }
-
     const parsed = parseDataUrl(image.data);
     if (!parsed) continue;
-
     const sha256 = await writeBlob(userId, image.id, parsed.buf);
-    adopted.push({
-      id: image.id,
-      journal_id: image.journal_id,
-      kind: kindForMime(parsed.mime),
-      mime: parsed.mime,
-      bytes: parsed.buf.length,
-      sha256,
-      created_at: image.created_at,
-      updated_at: image.updated_at,
-      deleted: false,
-    });
+    adopted.push({ ...base, kind: kindForMime(parsed.mime), mime: parsed.mime, bytes: parsed.buf.length, sha256, deleted: false });
   }
-
   return adopted;
 }
 
-export async function processSync(userId: string, syncRequest: SyncRequest): Promise<SyncResponse> {
-  const responseEntries: JournalEntry[] = [];
-  const responseImages: SyncImage[] = [];
-  const responseMedia: MediaRecord[] = [];
+// ─── Merging, one kind of record at a time ───────────────────
+// Each takes the device's records, stores the ones newer than ours, and
+// returns ours that the device doesn't have yet: newer copies of what it sent,
+// and anything else changed since its last sync.
+
+function mergeEntries(userId: string, request: SyncRequest): { entries: JournalEntry[]; conflicts: ConflictRecord[] } {
+  const entries: JournalEntry[] = [];
   const conflicts: ConflictRecord[] = [];
-  const processedIds = new Set<string>();
-  const processedImageIds = new Set<string>();
-  const processedMediaIds = new Set<string>();
+  const seen = new Set<string>();
 
-  // A client that sends a `media` field speaks v2 — even an empty one. A v1
-  // client only ever sends `images`, and is answered in kind.
-  const clientSpeaksV2 = syncRequest.media !== undefined;
+  for (const entry of request.entries) {
+    seen.add(entry.id);
+    const row = db.prepare('SELECT * FROM journals WHERE id = ? AND user_id = ?').get(entry.id, userId) as JournalRow | undefined;
 
-  // Blob writes and deletes are file I/O, so they happen outside the SQLite
-  // transaction: gathered here, applied once the metadata has committed.
+    if (!row) {
+      db.prepare(
+        `INSERT INTO journals (id, user_id, title, content, journal_date, created_at, updated_at, deleted,
+           notebook_id, bookmarked, location)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        entry.id,
+        userId,
+        entry.title,
+        entry.content,
+        entry.journal_date,
+        entry.created_at,
+        entry.updated_at,
+        entry.deleted ? 1 : 0,
+        entry.notebook_id ?? null,
+        entry.bookmarked ? 1 : 0,
+        encodeLocation(entry.location)
+      );
+      continue;
+    }
+
+    const newer = newerSide(entry.updated_at, row.updated_at);
+    if (newer === 'client') {
+      // A v3 field the device left out (an older app) keeps the server's value:
+      // editing an entry on an old device mustn't unfile it, unbookmark it or
+      // take it off the map.
+      const notebookId = entry.notebook_id !== undefined ? entry.notebook_id : row.notebook_id;
+      const bookmarked = entry.bookmarked !== undefined ? (entry.bookmarked ? 1 : 0) : row.bookmarked;
+      const location = entry.location !== undefined ? encodeLocation(entry.location) : row.location;
+      db.prepare(
+        `UPDATE journals
+         SET title = ?, content = ?, journal_date = ?,
+             created_at = ?, updated_at = ?, deleted = ?,
+             notebook_id = ?, bookmarked = ?, location = ?
+         WHERE id = ? AND user_id = ?`
+      ).run(
+        entry.title,
+        entry.content,
+        entry.journal_date,
+        entry.created_at,
+        entry.updated_at,
+        entry.deleted ? 1 : 0,
+        notebookId,
+        bookmarked,
+        location,
+        entry.id,
+        userId
+      );
+    } else if (newer === 'server') {
+      entries.push(entryFromRow(row));
+    }
+    if (newer) {
+      conflicts.push({
+        entryId: entry.id,
+        clientUpdatedAt: entry.updated_at,
+        serverUpdatedAt: row.updated_at,
+        resolution: newer === 'client' ? 'client_wins' : 'server_wins',
+      });
+    }
+  }
+
+  for (const row of changedSince<JournalRow>('journals', userId, request.lastSyncTimestamp)) {
+    if (!seen.has(row.id)) entries.push(entryFromRow(row));
+  }
+  return { entries, conflicts };
+}
+
+/**
+ * v1 photos. Only a v1 app gets the rest of the table back: sending base64
+ * bytes to a newer app would duplicate media it already has records for.
+ */
+function mergeImages(userId: string, request: SyncRequest, sendChanges: boolean): SyncImage[] {
+  const images: SyncImage[] = [];
+  const seen = new Set<string>();
+
+  for (const image of request.images ?? []) {
+    seen.add(image.id);
+    const row = db.prepare('SELECT * FROM journal_images WHERE id = ? AND user_id = ?').get(image.id, userId) as ImageRow | undefined;
+
+    if (!row) {
+      db.prepare(
+        `INSERT INTO journal_images (id, user_id, journal_id, data, created_at, updated_at, deleted)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run(image.id, userId, image.journal_id, image.data, image.created_at, image.updated_at, image.deleted ? 1 : 0);
+      continue;
+    }
+    const newer = newerSide(image.updated_at, row.updated_at);
+    if (newer === 'client') {
+      db.prepare(
+        `UPDATE journal_images
+         SET journal_id = ?, data = ?, created_at = ?, updated_at = ?, deleted = ?
+         WHERE id = ? AND user_id = ?`
+      ).run(image.journal_id, image.data, image.created_at, image.updated_at, image.deleted ? 1 : 0, image.id, userId);
+    } else if (newer === 'server') {
+      images.push(imageFromRow(row));
+    }
+  }
+
+  if (sendChanges) {
+    for (const row of changedSince<ImageRow>('journal_images', userId, request.lastSyncTimestamp)) {
+      if (!seen.has(row.id)) images.push(imageFromRow(row));
+    }
+  }
+  return images;
+}
+
+/**
+ * Photo and video records (v2). Only the details travel here; the bytes move
+ * over /api/media. Also returns the ids whose stored file no longer matches.
+ */
+function mergeMedia(userId: string, clientMedia: MediaRecord[], since: string | null): { media: MediaRecord[]; staleBlobs: Set<string> } {
+  const media: MediaRecord[] = [];
   const staleBlobs = new Set<string>();
-  const legacyMedia = await adoptLegacyImages(userId, syncRequest.images ?? []);
-  const clientMedia = [...legacyMedia, ...(syncRequest.media ?? [])];
+  const seen = new Set<string>();
 
-  const syncTransaction = db.transaction(() => {
-    for (const clientEntry of syncRequest.entries) {
-      processedIds.add(clientEntry.id);
+  for (const item of clientMedia) {
+    seen.add(item.id);
+    const row = db.prepare('SELECT * FROM media WHERE id = ? AND user_id = ?').get(item.id, userId) as MediaRow | undefined;
 
-      const serverRow = db.prepare('SELECT * FROM journals WHERE id = ? AND user_id = ?').get(clientEntry.id, userId) as
-        | JournalRow
-        | undefined;
-
-      if (serverRow) {
-        const clientTime = new Date(clientEntry.updated_at).getTime();
-        const serverTime = new Date(serverRow.updated_at).getTime();
-
-        if (clientTime > serverTime) {
-          db.prepare(
-            `UPDATE journals
-             SET title = ?, content = ?, journal_date = ?,
-                 created_at = ?, updated_at = ?, deleted = ?
-             WHERE id = ? AND user_id = ?`
-          ).run(
-            clientEntry.title,
-            clientEntry.content,
-            clientEntry.journal_date,
-            clientEntry.created_at,
-            clientEntry.updated_at,
-            clientEntry.deleted ? 1 : 0,
-            clientEntry.id,
-            userId
-          );
-
-          conflicts.push({
-            entryId: clientEntry.id,
-            clientUpdatedAt: clientEntry.updated_at,
-            serverUpdatedAt: serverRow.updated_at,
-            resolution: 'client_wins',
-          });
-        } else if (serverTime > clientTime) {
-          responseEntries.push(rowToEntry(serverRow));
-
-          conflicts.push({
-            entryId: clientEntry.id,
-            clientUpdatedAt: clientEntry.updated_at,
-            serverUpdatedAt: serverRow.updated_at,
-            resolution: 'server_wins',
-          });
-        }
-      } else {
-        db.prepare(
-          `INSERT INTO journals (id, user_id, title, content, journal_date, created_at, updated_at, deleted)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          clientEntry.id,
-          userId,
-          clientEntry.title,
-          clientEntry.content,
-          clientEntry.journal_date,
-          clientEntry.created_at,
-          clientEntry.updated_at,
-          clientEntry.deleted ? 1 : 0
-        );
-      }
+    if (!row) {
+      db.prepare(
+        `INSERT INTO media (id, user_id, journal_id, kind, mime, bytes, sha256, created_at, updated_at, deleted)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(item.id, userId, item.journal_id, item.kind, item.mime, item.bytes, item.sha256, item.created_at, item.updated_at, item.deleted ? 1 : 0);
+      continue;
     }
-
-    let serverEntries: JournalRow[];
-
-    if (syncRequest.lastSyncTimestamp) {
-      serverEntries = db
-        .prepare('SELECT * FROM journals WHERE user_id = ? AND updated_at > ?')
-        .all(userId, syncRequest.lastSyncTimestamp) as JournalRow[];
-    } else {
-      serverEntries = db.prepare('SELECT * FROM journals WHERE user_id = ?').all(userId) as JournalRow[];
+    const newer = newerSide(item.updated_at, row.updated_at);
+    if (newer === 'client') {
+      db.prepare(
+        `UPDATE media
+         SET journal_id = ?, kind = ?, mime = ?, bytes = ?, sha256 = ?,
+             created_at = ?, updated_at = ?, deleted = ?
+         WHERE id = ? AND user_id = ?`
+      ).run(item.journal_id, item.kind, item.mime, item.bytes, item.sha256, item.created_at, item.updated_at, item.deleted ? 1 : 0, item.id, userId);
+      // The file was deleted, or the record now describes different bytes:
+      // either way the stored file is wrong. It goes, and the device uploads
+      // again against the new checksum.
+      if (item.deleted || item.sha256 !== row.sha256) staleBlobs.add(item.id);
+    } else if (newer === 'server') {
+      media.push(mediaFromRow(row));
     }
+  }
 
-    for (const row of serverEntries) {
-      if (!processedIds.has(row.id)) {
-        responseEntries.push(rowToEntry(row));
-      }
+  for (const row of changedSince<MediaRow>('media', userId, since)) {
+    if (!seen.has(row.id)) media.push(mediaFromRow(row));
+  }
+  return { media, staleBlobs };
+}
+
+/**
+ * Journals (v3). Sent to every device, even one that sent none: the field
+ * being there is how a device knows the server speaks v3.
+ */
+function mergeNotebooks(userId: string, request: SyncRequest): NotebookRecord[] {
+  const notebooks: NotebookRecord[] = [];
+  const seen = new Set<string>();
+
+  for (const nb of request.notebooks ?? []) {
+    seen.add(nb.id);
+    const row = db.prepare('SELECT * FROM notebooks WHERE id = ? AND user_id = ?').get(nb.id, userId) as NotebookRow | undefined;
+
+    if (!row) {
+      db.prepare(
+        `INSERT INTO notebooks (id, user_id, name, color, icon, sort_order, created_at, updated_at, deleted)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(nb.id, userId, nb.name, nb.color, nb.icon, nb.sort_order, nb.created_at, nb.updated_at, nb.deleted ? 1 : 0);
+      continue;
     }
-
-    // ─── Images ──────────────────────────────────────────────
-    // Same last-write-wins reconciliation as journals, keyed on updated_at.
-    // Image bytes are effectively immutable, so in practice the only "conflict"
-    // is an add racing a delete tombstone — LWW settles that too.
-    for (const clientImage of syncRequest.images ?? []) {
-      processedImageIds.add(clientImage.id);
-
-      const serverImage = db
-        .prepare('SELECT * FROM journal_images WHERE id = ? AND user_id = ?')
-        .get(clientImage.id, userId) as ImageRow | undefined;
-
-      if (serverImage) {
-        const clientTime = new Date(clientImage.updated_at).getTime();
-        const serverTime = new Date(serverImage.updated_at).getTime();
-        if (clientTime > serverTime) {
-          db.prepare(
-            `UPDATE journal_images
-             SET journal_id = ?, data = ?, created_at = ?, updated_at = ?, deleted = ?
-             WHERE id = ? AND user_id = ?`
-          ).run(
-            clientImage.journal_id,
-            clientImage.data,
-            clientImage.created_at,
-            clientImage.updated_at,
-            clientImage.deleted ? 1 : 0,
-            clientImage.id,
-            userId
-          );
-        } else if (serverTime > clientTime) {
-          responseImages.push(rowToImage(serverImage));
-        }
-      } else {
-        db.prepare(
-          `INSERT INTO journal_images (id, user_id, journal_id, data, created_at, updated_at, deleted)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          clientImage.id,
-          userId,
-          clientImage.journal_id,
-          clientImage.data,
-          clientImage.created_at,
-          clientImage.updated_at,
-          clientImage.deleted ? 1 : 0
-        );
-      }
+    const newer = newerSide(nb.updated_at, row.updated_at);
+    if (newer === 'client') {
+      db.prepare(
+        `UPDATE notebooks SET name = ?, color = ?, icon = ?, sort_order = ?, created_at = ?, updated_at = ?, deleted = ?
+         WHERE id = ? AND user_id = ?`
+      ).run(nb.name, nb.color, nb.icon, nb.sort_order, nb.created_at, nb.updated_at, nb.deleted ? 1 : 0, nb.id, userId);
+    } else if (newer === 'server') {
+      notebooks.push(notebookFromRow(row));
     }
+  }
 
-    // Only a v1 client gets base64 image bytes back. Sending them to a v2
-    // client would duplicate media it already has records for — and re-inflate
-    // the payload that moving bytes out of JSON was meant to fix.
-    if (!clientSpeaksV2) {
-      let serverImages: ImageRow[];
-      if (syncRequest.lastSyncTimestamp) {
-        serverImages = db
-          .prepare('SELECT * FROM journal_images WHERE user_id = ? AND updated_at > ?')
-          .all(userId, syncRequest.lastSyncTimestamp) as ImageRow[];
-      } else {
-        serverImages = db.prepare('SELECT * FROM journal_images WHERE user_id = ?').all(userId) as ImageRow[];
-      }
+  for (const row of changedSince<NotebookRow>('notebooks', userId, request.lastSyncTimestamp)) {
+    if (!seen.has(row.id)) notebooks.push(notebookFromRow(row));
+  }
+  return notebooks;
+}
 
-      for (const row of serverImages) {
-        if (!processedImageIds.has(row.id)) {
-          responseImages.push(rowToImage(row));
-        }
-      }
-    }
+// ─── One sync ────────────────────────────────────────────────
 
-    // ─── Media (v2) ──────────────────────────────────────────
-    // Metadata only — the bytes move over /api/media. Same last-write-wins
-    // reconciliation as journals, keyed on updated_at.
-    for (const clientItem of clientMedia) {
-      processedMediaIds.add(clientItem.id);
+export async function processSync(userId: string, request: SyncRequest): Promise<SyncResponse> {
+  // A device that sends a `media` field speaks v2 or later, even an empty one.
+  // A v1 app only ever sends `images`, and is answered in kind.
+  const clientSpeaksV2 = request.media !== undefined;
 
-      const serverItem = db
-        .prepare('SELECT * FROM media WHERE id = ? AND user_id = ?')
-        .get(clientItem.id, userId) as MediaRow | undefined;
+  // Files can't be part of the database transaction. So v1 photos are written
+  // to the blob store first, and stale files are deleted once it has committed.
+  const legacyMedia = await adoptLegacyImages(userId, request.images ?? []);
+  const clientMedia = [...legacyMedia, ...(request.media ?? [])];
 
-      if (serverItem) {
-        const clientTime = new Date(clientItem.updated_at).getTime();
-        const serverTime = new Date(serverItem.updated_at).getTime();
+  const merged = db.transaction(() => {
+    const { entries, conflicts } = mergeEntries(userId, request);
+    const images = mergeImages(userId, request, !clientSpeaksV2);
+    const { media, staleBlobs } = mergeMedia(userId, clientMedia, request.lastSyncTimestamp);
+    const notebooks = mergeNotebooks(userId, request);
+    return { entries, conflicts, images, media, staleBlobs, notebooks };
+  })();
 
-        if (clientTime > serverTime) {
-          db.prepare(
-            `UPDATE media
-             SET journal_id = ?, kind = ?, mime = ?, bytes = ?, sha256 = ?,
-                 created_at = ?, updated_at = ?, deleted = ?
-             WHERE id = ? AND user_id = ?`
-          ).run(
-            clientItem.journal_id,
-            clientItem.kind,
-            clientItem.mime,
-            clientItem.bytes,
-            clientItem.sha256,
-            clientItem.created_at,
-            clientItem.updated_at,
-            clientItem.deleted ? 1 : 0,
-            clientItem.id,
-            userId
-          );
-
-          // Either the file was deleted, or it now describes different bytes.
-          // Both make whatever is on disk wrong, so it goes and the client
-          // re-uploads against the new checksum.
-          if (clientItem.deleted || clientItem.sha256 !== serverItem.sha256) {
-            staleBlobs.add(clientItem.id);
-          }
-        } else if (serverTime > clientTime) {
-          responseMedia.push(rowToMedia(serverItem));
-        }
-      } else {
-        db.prepare(
-          `INSERT INTO media (id, user_id, journal_id, kind, mime, bytes, sha256, created_at, updated_at, deleted)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          clientItem.id,
-          userId,
-          clientItem.journal_id,
-          clientItem.kind,
-          clientItem.mime,
-          clientItem.bytes,
-          clientItem.sha256,
-          clientItem.created_at,
-          clientItem.updated_at,
-          clientItem.deleted ? 1 : 0
-        );
-      }
-    }
-
-    let serverMedia: MediaRow[];
-    if (syncRequest.lastSyncTimestamp) {
-      serverMedia = db
-        .prepare('SELECT * FROM media WHERE user_id = ? AND updated_at > ?')
-        .all(userId, syncRequest.lastSyncTimestamp) as MediaRow[];
-    } else {
-      serverMedia = db.prepare('SELECT * FROM media WHERE user_id = ?').all(userId) as MediaRow[];
-    }
-
-    for (const row of serverMedia) {
-      if (!processedMediaIds.has(row.id)) {
-        responseMedia.push(rowToMedia(row));
-      }
-    }
-  });
-
-  syncTransaction();
-
-  // Metadata has committed; now discard bytes nothing points at any more.
-  for (const id of staleBlobs) {
+  for (const id of merged.staleBlobs) {
     await removeBlob(userId, id);
   }
 
   return {
-    entries: responseEntries,
-    // A v2 server never sends image bytes back. A v1 client keeps its own copies
-    // and its pushes are still accepted (adopted into media above) — it simply
-    // won't learn about media added elsewhere until it upgrades.
-    images: responseImages,
-    media: responseMedia,
+    entries: merged.entries,
+    // A v1 app keeps its own copies of its photos. Its uploads are still taken
+    // (and adopted into media above); it just won't see media added elsewhere.
+    images: merged.images,
+    media: merged.media,
+    notebooks: merged.notebooks,
     serverTimestamp: new Date().toISOString(),
-    conflicts,
+    conflicts: merged.conflicts,
   };
 }

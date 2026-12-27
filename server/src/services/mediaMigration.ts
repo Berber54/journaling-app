@@ -1,5 +1,5 @@
 import db from '../database.js';
-import type { ImageRow } from '../shared/types.js';
+import type { ImageRow } from '../types.js';
 import { kindForMime, writeBlob } from './mediaService.js';
 
 /**

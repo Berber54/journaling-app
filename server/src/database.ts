@@ -76,7 +76,53 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_media_user_updated ON media(user_id, updated_at);
   CREATE INDEX IF NOT EXISTS idx_media_journal ON media(journal_id);
+
+  -- Journals an account files its entries into (protocol v3). "Notebook" in
+  -- code, because an *entry* is already called a journal everywhere here.
+  -- Keyed per user: every device creates the default journal under the same
+  -- fixed id, so the id alone is not unique across accounts.
+  CREATE TABLE IF NOT EXISTS notebooks (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT 'purple',
+    icon TEXT NOT NULL DEFAULT 'book',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    deleted INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_notebooks_user_updated ON notebooks(user_id, updated_at);
 `);
+
+// ─── Migration: protocol v3 entry metadata ───────────────────
+// Three additive columns on journals — which journal an entry is filed in,
+// whether it's bookmarked, and its place. Nothing stored is rewritten; a
+// database that already holds entries is backed up first, and the server
+// refuses to start rather than alter a database it couldn't back up.
+{
+  const cols = (db.prepare('PRAGMA table_info(journals)').all() as { name: string }[]).map((c) => c.name);
+  const missing = ['notebook_id', 'bookmarked', 'location'].filter((c) => !cols.includes(c));
+  if (missing.length > 0) {
+    const { n } = db.prepare('SELECT COUNT(*) AS n FROM journals').get() as { n: number };
+    if (n > 0) {
+      const dir = path.join(path.dirname(config.dbPath), 'backups');
+      fs.mkdirSync(dir, { recursive: true });
+      const target = path.join(dir, `journals-before-v3-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+      db.prepare('VACUUM INTO ?').run(target);
+      console.log(`[database] Backup written to ${target}`);
+    }
+    db.transaction(() => {
+      if (missing.includes('notebook_id')) db.exec('ALTER TABLE journals ADD COLUMN notebook_id TEXT');
+      if (missing.includes('bookmarked')) db.exec('ALTER TABLE journals ADD COLUMN bookmarked INTEGER NOT NULL DEFAULT 0');
+      if (missing.includes('location')) db.exec('ALTER TABLE journals ADD COLUMN location TEXT');
+    })();
+    console.log(`[database] Added ${missing.join(', ')} to journals (protocol v3)`);
+  }
+}
 
 console.log(`[database] Connected to SQLite at ${config.dbPath}`);
 console.log('[database] WAL mode enabled, busy_timeout=5000ms');

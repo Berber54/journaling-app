@@ -1,0 +1,390 @@
+/* ─── Sidebar ───────────────────────────────────────────────── */
+.sidebar {
+  flex: none;
+  position: relative;
+  width: var(--sidebar-width);
+  height: 100%;
+  background: var(--sidebar);
+  overflow: hidden;
+  transition: width 0.32s var(--spring);
+}
+
+.sidebar.is-collapsed {
+  width: 0;
+}
+
+/* Fixed width inside, so collapsing slides the content out instead of
+   squeezing it. */
+.sidebar-inner {
+  width: var(--sidebar-width);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-toolbar {
+  flex: none;
+  height: var(--titlebar-height);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 0 14px;
+}
+
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 14px 16px;
+}
+
+/* ─── Insights card ─────────────────────────────────────────── */
+.insights-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 134px;
+  padding: 12px 14px 12px;
+  border-radius: 18px;
+  background: var(--insights-card);
+  color: #fff;
+  text-align: left;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(60, 30, 80, 0.12);
+  transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), filter 0.18s var(--ease);
+}
+
+.insights-card::after {
+  /* Soft sheen across the top, like the glass Journal tiles. */
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 80% at 20% 0%, rgba(255, 255, 255, 0.16), transparent 60%);
+  pointer-events: none;
+}
+
+.insights-card:hover {
+  filter: brightness(1.04);
+}
+
+.insights-card:active {
+  transform: scale(0.985);
+}
+
+.insights-card.is-selected,
+.places-card.is-selected {
+  box-shadow: 0 0 0 2.5px var(--sidebar), 0 0 0 4.5px var(--accent);
+}
+
+.insights-card-label {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0.005em;
+  opacity: 0.96;
+}
+
+.insights-card-body {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.insights-card-streak {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.insights-card-number {
+  font-family: var(--font-rounded);
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.insights-card-unit {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
+  opacity: 0.9;
+}
+
+.insights-card-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 112px;
+}
+
+.insights-card-stat {
+  display: flex;
+  flex-direction: column;
+}
+
+.insights-card-stat-value {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-rounded);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.insights-card-stat-value svg {
+  opacity: 0.9;
+}
+
+.insights-card-stat-label {
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.84;
+  white-space: nowrap;
+}
+
+/* ─── Places card ─────────────────────────────────────────────
+   A still map of everywhere you've written, as on Journal's iPad sidebar. */
+.places-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 132px;
+  margin-top: 12px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #a6d5f2;
+  color: #fff;
+  text-align: left;
+  transition: transform 0.18s var(--ease), filter 0.18s var(--ease), box-shadow 0.18s var(--ease);
+}
+
+:root[data-theme='dark'] .places-card {
+  background: #16283c;
+}
+
+.places-card:hover {
+  filter: brightness(1.04);
+}
+
+.places-card:active {
+  transform: scale(0.985);
+}
+
+.places-card-map.map-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0;
+}
+
+.places-card-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(20, 40, 30, 0.42) 0%, rgba(20, 40, 30, 0.1) 45%, transparent 70%);
+  pointer-events: none;
+}
+
+.places-card-label {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 650;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.places-card-count {
+  position: absolute;
+  top: 32px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-rounded);
+  font-size: 17px;
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+/* ─── Journals list ─────────────────────────────────────────── */
+.sidebar-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 6px 6px 12px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--sidebar-header);
+}
+
+.sidebar-add-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--sidebar-header);
+  background: var(--fill);
+  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.sidebar-add-btn:hover {
+  background: var(--fill-strong);
+  color: var(--label);
+}
+
+/* A journal row carries an ••• button that appears on hover. */
+.sidebar-row-wrap {
+  position: relative;
+}
+
+.sidebar-row-more {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: -14px;
+  border-radius: 50%;
+  color: var(--label-secondary);
+  background: var(--glass);
+  box-shadow: var(--glass-shadow);
+  opacity: 0;
+  transition: opacity 0.14s var(--ease);
+}
+
+.sidebar-row-wrap:hover .sidebar-row-more,
+.sidebar-row-more:focus-visible {
+  opacity: 1;
+}
+
+.sidebar-row-wrap:hover .sidebar-row-count {
+  opacity: 0;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 42px;
+  padding: 0 14px 0 12px;
+  border-radius: 21px;
+  font-size: 15.5px;
+  color: var(--label);
+  text-align: left;
+  transition: background 0.14s var(--ease);
+}
+
+.sidebar-row:hover {
+  background: var(--sidebar-row-hover);
+}
+
+.sidebar-row.is-selected {
+  background: var(--sidebar-row-selected);
+  font-weight: 600;
+}
+
+.sidebar-row-icon {
+  flex: none;
+  width: 26px;
+  display: inline-flex;
+  justify-content: center;
+}
+
+.sidebar-row-icon.is-gray {
+  color: var(--sidebar-header);
+}
+
+.sidebar-row-icon.is-accent {
+  color: var(--accent);
+}
+
+.sidebar-row-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-row-count {
+  flex: none;
+  font-size: 15px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--label-secondary);
+}
+
+/* ─── Footer: sync status + settings ────────────────────────── */
+.sidebar-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 12px 22px;
+}
+
+.sidebar-footer-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--label-secondary);
+  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.sidebar-footer-btn:hover {
+  background: var(--sidebar-row-hover);
+  color: var(--label);
+}
+
+.sync-status {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--label-secondary);
+}
+
+.sync-status-icon {
+  flex: none;
+  display: inline-flex;
+}
+
+.sync-status-icon.is-spinning svg {
+  animation: spin 1.4s linear infinite;
+}
+
+.sync-status.is-busy {
+  color: var(--accent-text);
+}
+
+.sync-status-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
