@@ -4,6 +4,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import {
   MediaTransferError,
   appendChunk,
+  ensureItFits,
   getMediaRow,
   openBlob,
   readStatus,
@@ -40,7 +41,10 @@ function requireRow(req: Request) {
 mediaRouter.get('/:id/status', authMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const row = requireRow(req);
-    res.json(await readStatus(row));
+    const status = await readStatus(row);
+    // Asked before an upload: if it would be refused, say so before any of it is sent.
+    if (!status.complete) await ensureItFits(row, status.uploaded);
+    res.json(status);
   } catch (err) {
     next(err);
   }

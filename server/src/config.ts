@@ -38,6 +38,9 @@ export const config = {
   mediaPath: path.resolve(PROJECT_ROOT, process.env.MEDIA_PATH || './data/media'),
   // Largest single file the server will accept, in bytes. Default 2 GB.
   maxMediaBytes: parseInt(process.env.MAX_MEDIA_BYTES || String(2 * 1024 * 1024 * 1024), 10),
+  // Files are refused when less than this would be left on their disk, in bytes.
+  // A full disk would stop words from being saved, too. Default 500 MB.
+  keepFreeBytes: parseInt(process.env.KEEP_FREE_BYTES || String(500 * 1024 * 1024), 10),
   jwtExpiresIn: '24h',
   bcryptRounds: 12,
 } as const;

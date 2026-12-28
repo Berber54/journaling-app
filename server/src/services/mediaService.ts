@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
 import db from '../database.js';
 import { config } from '../config.js';
+import { AppError } from '../middleware/errorHandler.js';
 import type { MediaKind, MediaRow, MediaStatus } from '../types.js';
 
 /**
@@ -71,6 +72,21 @@ export async function readStatus(row: MediaRow): Promise<MediaStatus> {
   return { id: row.id, bytes: row.bytes, uploaded: partial ?? 0, complete: false };
 }
 
+/**
+ * Refuse a file that's too large, or that there's no room for: files always leave
+ * some of the disk free, because a full one would stop words from being saved, too.
+ */
+export async function ensureItFits(row: MediaRow, uploaded: number): Promise<void> {
+  if (row.bytes > config.maxMediaBytes) {
+    throw new AppError(413, 'MEDIA_TOO_LARGE', `File is ${row.bytes} bytes; this server accepts at most ${config.maxMediaBytes}`);
+  }
+  const { bavail, bsize } = await fsp.statfs(config.mediaPath);
+  const remaining = row.bytes - uploaded;
+  if (remaining > 0 && bavail * bsize - remaining < config.keepFreeBytes) {
+    throw new AppError(507, 'DISK_FULL', 'The server’s disk is full');
+  }
+}
+
 // One upload at a time per file. Two clients appending to the same part file
 // would interleave their chunks and produce a corrupt blob that only the final
 // sha256 check would catch — after wasting the whole transfer.
@@ -96,13 +112,6 @@ export class MediaTransferError extends Error {
  * being allowed to write a hole into the middle of a video.
  */
 export async function appendChunk(row: MediaRow, offset: number, body: Readable): Promise<MediaStatus> {
-  if (row.bytes > config.maxMediaBytes) {
-    throw new MediaTransferError(
-      413,
-      'MEDIA_TOO_LARGE',
-      `File is ${row.bytes} bytes; this server accepts at most ${config.maxMediaBytes}`
-    );
-  }
   const part = partPath(row.user_id, row.id);
   if (uploadsInFlight.has(part)) {
     throw new MediaTransferError(409, 'UPLOAD_IN_FLIGHT', 'Another upload for this file is in progress');
@@ -116,6 +125,8 @@ export async function appendChunk(row: MediaRow, offset: number, body: Readable)
     // Already have it — a client retrying after a lost response, which is the
     // normal outcome of a connection dropping at the very end of a transfer.
     if (current.complete) return current;
+
+    await ensureItFits(row, current.uploaded);
 
     if (offset !== current.uploaded) {
       throw new MediaTransferError(

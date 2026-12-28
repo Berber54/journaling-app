@@ -1,5 +1,5 @@
 import * as db from './database.js';
-import { transferMedia } from './mediaTransfer.js';
+import { transferMedia, type TransferResult } from './mediaTransfer.js';
 import type { AuthResponse, MediaTransferProgress, SyncRequest, SyncResponse, SyncStatus } from '../shared/types.js';
 
 /**
@@ -112,9 +112,8 @@ async function syncOnce(): Promise<SyncResult> {
       },
       onDownloaded: () => changesListener?.(),
     });
-    lastError = null;
+    lastError = problemWith(files);
 
-    if (files.tooLarge > 0) lastError = `${files.tooLarge} photo${files.tooLarge === 1 ? ' or video is' : 's or videos are'} larger than the server accepts`;
     const moved = files.uploaded + files.downloaded;
     const message =
       `Synced: ${sent} sent, ${received} received` +
@@ -130,6 +129,14 @@ async function syncOnce(): Promise<SyncResult> {
   } finally {
     currentTransfer = null;
   }
+}
+
+/** Why some of the files didn't move, in words for Settings; null if nothing's wrong. */
+function problemWith({ serverFull, diskFull, tooLarge }: TransferResult): string | null {
+  if (serverFull > 0) return 'The server’s disk is almost full, so photos and videos wait until there’s room';
+  if (diskFull > 0) return 'The disk here is almost full, so photos and videos wait until there’s room';
+  if (tooLarge > 0) return `${tooLarge} photo${tooLarge === 1 ? ' or video is' : 's or videos are'} larger than the server accepts`;
+  return null;
 }
 
 /** Phase 1, tried up to 3 times, waiting 1 s, then 2 s, in between. */

@@ -120,7 +120,7 @@ curl http://localhost:3377/api/health
 # → {"status":"ok","version":"1.2.0","uptime":...}
 ```
 
-The settings are explained in `/opt/journal_server/.env`: the port, where photos and videos go (`MEDIA_PATH` — point it at an external SSD if your SD card is small), and the largest file accepted. They're read once, at startup, so after changing one run `sudo systemctl restart journal_server`.
+The settings are explained in `/opt/journal_server/.env`: the port, where photos and videos go (`MEDIA_PATH` — point it at an external SSD if your SD card is small), the largest file accepted, and how much of the disk photos always leave free (`KEEP_FREE_BYTES`, so that words can still be saved). They're read once, at startup, so after changing one run `sudo systemctl restart journal_server`.
 
 #### Updating the server
 

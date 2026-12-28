@@ -19,19 +19,22 @@ export interface Transfer {
   onDownloaded: () => void;
 }
 
-/** What became of one file. One that's 'waiting' is tried again next sync. */
-type Outcome = 'done' | 'tooLarge' | 'waiting';
+/** What became of one file. Whatever the reason it hasn't moved, it's tried again next sync. */
+type Outcome = 'done' | 'tooLarge' | 'serverFull' | 'diskFull' | 'waiting';
 
+/** How many files came to each outcome. */
 export interface TransferResult {
   uploaded: number;
   downloaded: number;
   tooLarge: number;
+  serverFull: number;
+  diskFull: number;
   waiting: number;
 }
 
 /** Upload, then download, every file that's on one side but not the other. */
 export async function transferMedia(transfer: Transfer): Promise<TransferResult> {
-  const result: TransferResult = { uploaded: 0, downloaded: 0, tooLarge: 0, waiting: 0 };
+  const result: TransferResult = { uploaded: 0, downloaded: 0, tooLarge: 0, serverFull: 0, diskFull: 0, waiting: 0 };
   for (const item of getMediaNeedingUpload()) {
     if (isDeleted(item)) continue;
     const outcome = await upload(item, transfer);
@@ -51,11 +54,18 @@ function isDeleted(item: MediaRecord): boolean {
   return getMediaRow(item.id)?.deleted !== 0;
 }
 
+/** Has the server refused the file altogether? */
+function refusal(response: Response): Outcome | null {
+  if (response.status === 413) return 'tooLarge';
+  if (response.status === 507) return 'serverFull';
+  return null;
+}
+
 async function upload(item: MediaRecord, { request, onProgress }: Transfer): Promise<Outcome> {
   // Ask the server how much it has rather than trusting a local note: another
   // device may have finished the job, or the server been restored from a backup.
   const answer = await request(`/media/${item.id}/status`);
-  if (!answer.ok) return 'waiting'; // it hasn't been sent the record yet
+  if (!answer.ok) return refusal(answer) ?? 'waiting'; // (or it hasn't been sent the record yet)
   let status = (await answer.json()) as MediaStatus;
 
   // Even with every byte there, it isn't complete until the server has checked it.
@@ -71,7 +81,8 @@ async function upload(item: MediaRecord, { request, onProgress }: Transfer): Pro
       headers: { 'Content-Type': item.mime },
       body: piece,
     });
-    if (response.status === 413) return 'tooLarge';
+    const refused = refusal(response);
+    if (refused) return refused;
     const body = await response.json().catch(() => null);
     // How much it has now — or, if we were out of step (409), where it really is.
     const next: MediaStatus | undefined = response.ok ? body : response.status === 409 ? body?.status : undefined;
@@ -89,6 +100,7 @@ async function download(item: MediaRecord, { request, onProgress }: Transfer): P
     await mediaStore.discardPart(item.id);
     offset = 0;
   }
+  if (!(await mediaStore.hasRoomFor(item.bytes - offset))) return 'diskFull';
 
   while (offset < item.bytes) {
     onProgress({ id: item.id, kind: item.kind, direction: 'download', done: offset, total: item.bytes });

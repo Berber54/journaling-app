@@ -26,6 +26,15 @@ function partPath(id: string): string {
   return path.join(MEDIA_DIR, `${id}.part`);
 }
 
+/** Downloads leave this much of the disk free: a full one would stop words from being saved, too. */
+const KEEP_FREE_BYTES = 500 * 1024 * 1024;
+
+/** Is there room for this much more? (If that can't be found out, it's worth a try.) */
+export async function hasRoomFor(bytes: number): Promise<boolean> {
+  const disk = await fsp.statfs(MEDIA_DIR).catch(() => null);
+  return !disk || disk.bavail * disk.bsize - bytes >= KEEP_FREE_BYTES;
+}
+
 function sizeOf(file: string): number {
   try {
     const stat = fs.statSync(file);

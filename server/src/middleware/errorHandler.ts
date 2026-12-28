@@ -45,6 +45,16 @@ export function errorHandler(
     return;
   }
 
+  // The database's way of saying that the disk is full, and the file system's.
+  if (['SQLITE_FULL', 'ENOSPC'].includes((err as { code?: string }).code ?? '')) {
+    res.status(507).json({
+      error: 'DISK_FULL',
+      message: 'The server’s disk is full',
+      statusCode: 507,
+    } satisfies ApiError);
+    return;
+  }
+
   // body-parser rejects an oversized body with a 413 carried on the error
   // itself. Pass that status through rather than flattening it into a 500 —
   // clients split their image batch when they see it, and can only do that if

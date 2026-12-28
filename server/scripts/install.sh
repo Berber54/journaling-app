@@ -21,6 +21,13 @@ if [ "$NODE_VERSION" -lt 20 ]; then
 fi
 echo "Node.js $(node -v) detected"
 
+# For building it, and for the copy of the database an upgrade starts with.
+FREE_MB=$(df -Pm "$(dirname "${INSTALL_DIR}")" | awk 'NR == 2 { print $4 }')
+if [ "$FREE_MB" -lt 300 ]; then
+  echo "ERROR: Only ${FREE_MB} MB are free here, and this needs about 300. Nothing has been changed."
+  exit 1
+fi
+
 if ! id journal &>/dev/null; then
   echo "Creating the 'journal' system user the server runs as..."
   sudo useradd --system --no-create-home --shell /bin/false journal
