@@ -167,8 +167,8 @@ export function mindingPhotos(root: HTMLElement, run: () => void): void {
   const photos = allFigures(root);
   photos.forEach((photo) => { photo.contentEditable = 'true'; });
   run();
-  // A photo that's gone from the entry loses its file, too. Should a command ever take one apart, undo it.
-  for (let steps = 0; steps < 9 && allFigures(root).length < photos.length; steps++) document.execCommand('undo');
+  // A photo that's gone from the entry loses its file, too. Should a command ever take one apart, or double it, undo it.
+  for (let steps = 0; steps < 9 && allFigures(root).length !== photos.length; steps++) document.execCommand('undo');
   allFigures(root).forEach((photo) => { photo.contentEditable = 'false'; });
 }
 

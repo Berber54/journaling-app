@@ -62,26 +62,45 @@ function styleInside(tag: string, attrs: string, outside: Style): Style {
 /** A stretch of text in one style, with that style's Markdown marks ('**' for bold). */
 interface Run {
   text: string;
-  marks: string;
+  marks: string[];
 }
 
-const marksFor = (style: Style) => (style.struck ? '~~' : '') + (style.bold ? '**' : '') + (style.italic ? '*' : '');
+function marksFor(style: Style): string[] {
+  return [style.struck ? '~~' : '', style.bold ? '**' : '', style.italic ? '*' : ''].filter(Boolean);
+}
 
-/** Put the marks around the words. Spaces stay outside: to Markdown, `** word**` isn't bold. */
+/**
+ * A line's words, with the marks around them. Spaces stay outside: to Markdown,
+ * `** word**` isn't bold. Nor is `**你好。**` with another word right after it, so
+ * then the full stop stays outside too.
+ */
 function markdownLine(runs: Run[]): string {
-  const merged: Run[] = [];
-  for (const run of runs) {
-    const last = merged.at(-1);
-    if (last?.marks === run.marks) last.text += run.text;
-    else merged.push({ ...run });
-  }
-  return merged
-    .map(({ text, marks }) => {
-      const words = text.trim();
-      return marks && words ? text.replace(words, () => marks + words + [...marks].reverse().join('')) : text;
-    })
-    .join('')
-    .trim();
+  let line = '';
+  let open: string[] = []; // the marks not closed yet
+  let between = ''; // what stays outside: added after the marks that close here, before those that open
+  const switchTo = (marks: string[]) => {
+    let kept = 0;
+    while (kept < open.length && open[kept] === marks[kept]) kept++;
+    line += open.slice(kept).reverse().join('') + between + marks.slice(kept).join('');
+    open = marks;
+    between = '';
+  };
+  runs.forEach(({ text, marks }, i) => {
+    const isAfterWord = /[\p{L}\p{N}]$/u.test(runs[i - 1]?.text ?? '');
+    const isBeforeWord = /^[\p{L}\p{N}]/u.test(runs[i + 1]?.text ?? '');
+    const words = text
+      .replace(isAfterWord ? /^[^\p{L}\p{N}]+/u : /^\s+/, '')
+      .replace(isBeforeWord ? /[^\p{L}\p{N}]+$/u : /\s+$/, '');
+    const start = text.indexOf(words);
+    between += text.slice(0, start);
+    if (words) {
+      switchTo(marks);
+      line += words;
+    }
+    between += text.slice(start + words.length);
+  });
+  switchTo([]);
+  return line.trim();
 }
 
 interface Line {
@@ -146,7 +165,7 @@ export function renderEntryHtml(content: string, { markdown, figure }: RenderOpt
     } else if (tag === 'figure') {
       // `data-media-kind` is what an earlier build wrote; read both.
       const kind = attr(attrs, 'data-kind') || attr(attrs, 'data-media-kind');
-      runs.push({ text: figure(attr(attrs, 'data-image-id'), kind === 'video' ? 'video' : 'image'), marks: '' });
+      runs.push({ text: figure(attr(attrs, 'data-image-id'), kind === 'video' ? 'video' : 'image'), marks: [] });
     }
   };
 

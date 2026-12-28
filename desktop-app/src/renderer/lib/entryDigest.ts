@@ -23,12 +23,11 @@ export interface EntryDigest {
 
 const BLOCKS = 'div, p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, tr';
 
-const cache = new Map<string, { sig: string; digest: EntryDigest }>();
+const cache = new Map<string, { title: string; content: string; digest: EntryDigest }>();
 
 export function digestEntry(entry: JournalEntry): EntryDigest {
-  const sig = `${entry.updated_at}|${entry.title.length}|${entry.content.length}`;
   const hit = cache.get(entry.id);
-  if (hit && hit.sig === sig) return hit.digest;
+  if (hit && hit.title === entry.title && hit.content === entry.content) return hit.digest;
 
   let text = '';
   const figureIds: string[] = [];
@@ -63,7 +62,7 @@ export function digestEntry(entry: JournalEntry): EntryDigest {
     figureIds,
     haystack: fold(`${entry.title}\n${text}`),
   };
-  cache.set(entry.id, { sig, digest });
+  cache.set(entry.id, { title: entry.title, content: entry.content, digest });
   return digest;
 }
 
