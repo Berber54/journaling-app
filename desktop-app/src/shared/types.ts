@@ -137,6 +137,7 @@ export interface SuggestedPhoto {
   takenAt: string;
   /** A small JPEG data URL for the suggestion card. */
   thumb: string;
+  /** Where it was taken. Null if it doesn't say, or it's only online (OneDrive) and hasn't been read. */
   lat: number | null;
   lon: number | null;
 }

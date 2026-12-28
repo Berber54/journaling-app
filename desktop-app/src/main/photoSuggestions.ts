@@ -29,10 +29,12 @@ const SKIP_FILE = /^(screenshot|screen ?shot|capture)/i;
 interface Candidate {
   file: string;
   mtime: number;
+  /** In a cloud folder (OneDrive) but not on this computer: reading it would download it. */
+  onlineOnly: boolean;
 }
 
+/** Every photo in the folder, and in the folders in it, that has changed since then. */
 async function collect(dir: string, depth: number, since: number, out: Candidate[]): Promise<void> {
-  if (out.length >= MAX_FILES) return;
   let items: fs.Dirent[];
   try {
     items = await fs.promises.readdir(dir, { withFileTypes: true });
@@ -40,14 +42,13 @@ async function collect(dir: string, depth: number, since: number, out: Candidate
     return;
   }
   for (const item of items) {
-    if (out.length >= MAX_FILES) return;
     const full = path.join(dir, item.name);
     if (item.isDirectory()) {
       if (depth < MAX_DEPTH && !SKIP_DIR.test(item.name)) await collect(full, depth + 1, since, out);
     } else if (item.isFile() && PHOTO_EXT.test(item.name) && !SKIP_FILE.test(item.name)) {
       try {
         const st = await fs.promises.stat(full);
-        if (st.mtimeMs >= since && st.size > 20 * 1024) out.push({ file: full, mtime: st.mtimeMs });
+        if (st.mtimeMs >= since && st.size > 20 * 1024) out.push({ file: full, mtime: st.mtimeMs, onlineOnly: st.blocks === 0 });
       } catch {
         // Gone or unreadable: skip it.
       }
@@ -66,8 +67,8 @@ const THUMB_SIZE = 320;
 /** A small copy of a photo as a data URL, or '' if it can't be read. */
 async function thumbnail(file: string): Promise<string> {
   try {
-    // Windows and macOS make thumbnails themselves: in the background, and the
-    // right way up. On Linux the whole photo has to be decoded here.
+    // Windows and macOS make thumbnails themselves, the right way up. On Linux
+    // the whole photo has to be decoded here.
     const img = process.platform === 'linux'
       ? nativeImage.createFromPath(file)
       : await nativeImage.createThumbnailFromPath(file, { width: THUMB_SIZE, height: THUMB_SIZE });
@@ -81,17 +82,18 @@ async function thumbnail(file: string): Promise<string> {
 }
 
 export async function recentPhotoMoments(): Promise<PhotoMoment[]> {
-  const root = app.getPath('pictures');
   const since = Date.now() - LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
   const found: Candidate[] = [];
-  await collect(root, 0, since, found);
+  await collect(app.getPath('pictures'), 0, since, found);
+  const newest = found.sort((a, b) => b.mtime - a.mtime).slice(0, MAX_FILES);
 
   const photos: Omit<SuggestedPhoto, 'thumb'>[] = [];
-  for (const c of found) {
-    const meta = /\.jpe?g$/i.test(c.file) ? await readPhotoMeta(c.file) : { lat: null, lon: null, takenAt: null };
-    const takenAt = meta.takenAt ?? new Date(c.mtime).toISOString();
+  for (const { file, mtime, onlineOnly } of newest) {
+    const readable = /\.jpe?g$/i.test(file) && !onlineOnly;
+    const meta = readable ? await readPhotoMeta(file) : { lat: null, lon: null, takenAt: null };
+    const takenAt = meta.takenAt ?? new Date(mtime).toISOString();
     if (new Date(takenAt).getTime() < since) continue; // an old photo copied in recently
-    photos.push({ path: c.file, takenAt, lat: meta.lat, lon: meta.lon });
+    photos.push({ path: file, takenAt, lat: meta.lat, lon: meta.lon });
   }
 
   const byDay = new Map<string, Omit<SuggestedPhoto, 'thumb'>[]>();

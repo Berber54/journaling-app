@@ -99,10 +99,12 @@ export default function SuggestionsSheet({
 
   const pickMoment = async (m: PhotoMoment) => {
     setBusy(m.day);
-    let location = places.get(m.day);
-    if (location === undefined) {
-      const geo = m.photos.find((p) => p.lat !== null && p.lon !== null);
-      location = geo ? await locationFromPoint(geo.lat!, geo.lon!) : null;
+    let location = places.get(m.day) ?? null;
+    // Not known (yet)? The photos are about to be copied, so even ones that are only online can be read now.
+    for (const photo of m.photos) {
+      if (location) break;
+      const point = await window.electronAPI.fileGeotag(photo.path);
+      if (point) location = await locationFromPoint(point.lat, point.lon);
     }
     onMoment({ day: m.day, photos: m.photos, location });
   };

@@ -383,7 +383,7 @@ The sidebar hides completely with its toolbar button or **Ctrl + \\** (**Cmd + \
 
 **Suggestions.** The ✨ button in the toolbar opens **Journaling Suggestions**:
 - **Prompts**: questions to get you started. Pick one and a new entry opens with it at the top. In the editor, the prompts button offers more.
-- **From your photos**: off until you switch it on, there or in **Settings → Suggestions**. Journal then looks at the photos in your Pictures folder from the last three weeks and suggests days worth writing about. Choose one and a new entry opens on that date, with those photos and the place they were taken already added. Photos are read on your device only, screenshots are skipped, and nothing is copied until you choose a day.
+- **From your photos**: off until you switch it on, there or in **Settings → Suggestions**. Journal then looks at the photos in your Pictures folder from the last three weeks and suggests days worth writing about. Choose one and a new entry opens on that date, with those photos and the place they were taken already added. Photos are read on your device only, screenshots are skipped, and nothing is copied until you choose a day. Photos that OneDrive keeps online only aren't downloaded before then either.
 
 **Recently Deleted.** A deleted entry waits here for 30 days, and each card says how long it has left. **Recover** puts it back in its journal, or in the default journal if that one has gone. **Delete Now** erases it straight away. Both sync: delete on one device and the entry moves to Recently Deleted on all of them.
 
