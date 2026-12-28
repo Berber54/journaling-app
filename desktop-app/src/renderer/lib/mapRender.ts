@@ -148,11 +148,13 @@ function drawLabels(ctx: CanvasRenderingContext2D, view: MapView, g: Gazetteer, 
   // Towns are largest first, so the first that fit are the ones worth naming.
   // A floor on population keeps a zoomed-out map from naming villages.
   const minPop = view.zoom < 2.5 ? 2_000_000 : view.zoom < 4 ? 500_000 : view.zoom < 5.5 ? 100_000 : 0;
+  const halfHeight = view.height / 2 / worldSize(view.zoom); // in world units
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   for (let i = 0; i < g.places.length && placed < opts.max; i++) {
     const place = g.places[i];
     if (place.population < minPop) break;
+    if (Math.abs(xy[i * 2 + 1] - view.cy) > halfHeight) continue; // too far north or south, as most are
     const { sx, sy } = toScreen(view, xy[i * 2], xy[i * 2 + 1]);
     if (sx < margin || sy < margin || sx > view.width - margin || sy > view.height - margin) continue;
     const major = place.population >= 1_000_000;

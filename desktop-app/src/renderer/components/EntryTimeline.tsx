@@ -70,6 +70,48 @@ function EmptyState({ icon, iconClass = '', title, text, children }: { icon: Rea
   );
 }
 
+/** About how tall a card is, for months whose cards haven't been shown yet. */
+const USUAL_CARD_HEIGHT = 190;
+
+interface MonthProps {
+  /** Its heading, if it has one. */
+  label: string | null;
+  /** What a screen reader calls it. */
+  name: string;
+  entryCount: number;
+  /** On screen as soon as the list is. */
+  isAtTop: boolean;
+  renderCards: () => React.ReactNode;
+}
+
+/**
+ * A month of the list. It has its cards only while it's near the screen; farther
+ * away it's a gap of the same height. (With a few years of entries, building all
+ * the cards at once would take seconds.)
+ */
+function Month({ label, name, entryCount, isAtTop, renderCards }: MonthProps) {
+  const ref = useRef<HTMLElement | null>(null);
+  const [gap, setGap] = useState(isAtTop ? 0 : entryCount * USUAL_CARD_HEIGHT); // in px; 0 while it has its cards
+  useLayoutEffect(() => {
+    const month = ref.current!;
+    const watcher = new IntersectionObserver(
+      (changes) => {
+        const { isIntersecting, boundingClientRect } = changes[changes.length - 1];
+        setGap(isIntersecting ? 0 : boundingClientRect.height);
+      },
+      { root: month.closest('.pane-scroll'), rootMargin: '1500px' }
+    );
+    watcher.observe(month);
+    return () => watcher.disconnect();
+  }, []);
+  return (
+    <section ref={ref} className="timeline-group" style={{ height: gap || undefined }} aria-label={name}>
+      {label && <h2 className="timeline-month">{label}</h2>}
+      {gap === 0 && renderCards()}
+    </section>
+  );
+}
+
 export default function EntryTimeline({
   mode,
   entries,
@@ -120,20 +162,20 @@ export default function EntryTimeline({
   // Month sections, newest first. The current month needs no heading — it's
   // simply the top of the list, as in Journal (unless an entry is dated ahead).
   const groups = useMemo(() => {
-    if (deletedMode) return [{ key: 'deleted', label: null as string | null, entries: visible }];
+    if (deletedMode) return [{ key: 'deleted', label: null as string | null, cardsBefore: 0, entries: visible }];
     const now = new Date();
     const thisMonth = `${now.getFullYear()}-${now.getMonth()}`;
-    const out: { key: string; label: string | null; entries: JournalEntry[] }[] = [];
-    for (const e of visible) {
+    const out: { key: string; label: string | null; cardsBefore: number; entries: JournalEntry[] }[] = [];
+    visible.forEach((e, i) => {
       const d = new Date(e.journal_date);
       const key = `${d.getFullYear()}-${d.getMonth()}`;
       let group = out[out.length - 1];
       if (!group || group.key !== key) {
-        group = { key, label: key === thisMonth && !group ? null : monthHeader(d, now), entries: [] };
+        group = { key, label: key === thisMonth && !group ? null : monthHeader(d, now), cardsBefore: i, entries: [] };
         out.push(group);
       }
       group.entries.push(e);
-    }
+    });
     return out;
   }, [visible, deletedMode]);
 
@@ -329,9 +371,13 @@ export default function EntryTimeline({
           {visible.length === 0 && emptyState()}
 
           {groups.map((group) => (
-            <section key={group.key} className="timeline-group" aria-label={group.label ?? (deletedMode ? 'Recently deleted' : 'This month')}>
-              {group.label && <h2 className="timeline-month">{group.label}</h2>}
-              {group.entries.map((entry) => {
+            <Month
+              key={group.key}
+              label={group.label}
+              name={group.label ?? (deletedMode ? 'Recently deleted' : 'This month')}
+              entryCount={group.entries.length}
+              isAtTop={group.cardsBefore < 12}
+              renderCards={() => group.entries.map((entry) => {
                 const digest = digestEntry(entry);
                 return (
                   <EntryCard
@@ -347,7 +393,7 @@ export default function EntryTimeline({
                   />
                 );
               })}
-            </section>
+            />
           ))}
         </div>
       </div>

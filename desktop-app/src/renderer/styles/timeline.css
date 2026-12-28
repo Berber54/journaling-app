@@ -10,6 +10,11 @@
   margin-bottom: 22px;
 }
 
+/* The space its last card leaves below it: there without the cards, too. */
+.timeline-group {
+  margin-bottom: 18px;
+}
+
 .timeline-month {
   margin: 30px 4px 12px;
   font-family: var(--font-display);

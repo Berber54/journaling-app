@@ -117,7 +117,8 @@ interface EntryCardProps {
 
 function EntryCardBase({ entry, digest, media, notebook, showPreview, compact = false, deletedNote, onOpen, onMenu }: EntryCardProps) {
   const title = entry.title.trim();
-  const text = showPreview ? digest.text : '';
+  // At most what its six lines could hold: laying out all of a very long entry takes a while.
+  const text = showPreview ? digest.text.slice(0, 1200) : '';
   const place = showPreview && !compact ? entry.location ?? null : null;
   const hasMedia = showPreview && media.length > 0;
   const tiles = (hasMedia ? media.length : 0) + (place ? 1 : 0);
