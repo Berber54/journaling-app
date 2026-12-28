@@ -406,6 +406,8 @@ All of it is computed on your device from the entries already there.
 
 **Lock.** **Settings → Lock → Require Password** decides how soon leaving the window locks the journal: *Immediately* (the default), or after 1, 5 or 15 minutes, or an hour. Coming back before then cancels the lock. **Alt + L** (**Cmd + L** on a Mac) always locks at once, and so does putting the computer to sleep. Locking never closes an open entry: after you unlock, it's exactly where you left it, caret and undo history included.
 
+**Forgot the password?** Nothing is lost: it only guards the app. Close Journal and open its database with [DB Browser for SQLite](https://sqlitebrowser.org/): `%APPDATA%\Journal\local_journals.db` on Windows, `~/.config/Journal/local_journals.db` on Linux, `~/Library/Application Support/custom-journal-mac/local_journals.db` on a Mac. In the table `app_config`, delete the row `pin_hash` and save. When Journal opens again, it lets you choose a new password.
+
 **Saving.** Entries save as you type, after a short pause. Every way of leaving also writes immediately: switching windows, locking, minimising, closing the window, Done, opening another entry, or **Ctrl + S** (**Cmd + S**). Closing the window uses a blocking write, so the app doesn't finish closing until your last words are on disk. If a write ever fails (the disk is full, say), the entry says so, tries again every few seconds, and stays open until your words are saved; closing the window then asks first.
 
 | Windows and Linux | Mac | Action |
@@ -493,7 +495,7 @@ Hidden=false
 | PUT | `/journals/:id` | Yes | Update entry |
 | DELETE | `/journals/:id` | Yes | Soft-delete entry |
 | POST | `/sync` | Yes | Bidirectional sync — entries (with their journal, bookmark and place), journals, and media **metadata** (no bytes) |
-| GET | `/media/:id/status` | Yes | How much of a file the server holds (the resume cursor) |
+| GET | `/media/:id/status` | Yes | How much of a file the server holds (the resume cursor), or that it won't take the rest: 413 too large, 507 disk full |
 | PUT | `/media/:id?offset=N` | Yes | Upload raw bytes from byte N — resumable, streamed to disk |
 | GET | `/media/:id` | Yes | Download a file, whole or by `Range` (what video seeking uses) |
 
