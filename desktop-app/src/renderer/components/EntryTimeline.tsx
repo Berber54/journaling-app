@@ -1,6 +1,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { JournalEntry, JournalMedia, Notebook } from '../../shared/types';
-import { digestEntry, foldForSearch } from '../lib/entryDigest';
+import { digestEntry } from '../lib/entryDigest';
+import { fold } from '../lib/fold';
 import { monthHeader } from '../lib/dates';
 import { THIS_DEVICE, keys } from '../lib/platform';
 import { EntryCard, orderedMedia } from './EntryCard';
@@ -45,9 +46,7 @@ interface EntryTimelineProps {
   searchRef: React.RefObject<HTMLInputElement | null>;
   /** Shown first in the toolbar: the sidebar button, when the sidebar is hidden. */
   leading?: React.ReactNode;
-  /** Where the list was scrolled to, kept across opening and closing entries. */
-  scrollMemory: React.MutableRefObject<number>;
-  /** Changes when the list is a different one (journal, filter): scroll resets. */
+  /** Names this list (which journal, which filter). */
   listKey: string;
   onOpen: (id: string) => void;
   onNew: () => void;
@@ -85,7 +84,6 @@ export default function EntryTimeline({
   onQueryChange,
   searchRef,
   leading,
-  scrollMemory,
   listKey,
   onOpen,
   onNew,
@@ -103,7 +101,7 @@ export default function EntryTimeline({
   const [menu, setMenu] = useState<{ anchor: AnchorRect; items: MenuEntry[]; opener: Element | null; placement: 'bottom-start' | 'bottom-end'; filter?: boolean } | null>(null);
 
   const visible = useMemo(() => {
-    const needle = foldForSearch(query.trim());
+    const needle = fold(query);
     const list = entries
       .filter((e) => {
         if (deletedMode) return true;
@@ -112,7 +110,7 @@ export default function EntryTimeline({
         if (filter === 'places') return !!e.location;
         return true;
       })
-      .filter((e) => !needle || digestEntry(e).haystack.includes(needle) || foldForSearch(e.location?.name ?? '').includes(needle));
+      .filter((e) => !needle || digestEntry(e).haystack.includes(needle) || fold(`${e.location?.name ?? ''} ${e.location?.detail ?? ''}`).includes(needle));
     // Recently Deleted lists by deletion, most recent first.
     return deletedMode
       ? list.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
@@ -120,7 +118,7 @@ export default function EntryTimeline({
   }, [entries, filter, mediaByEntry, query, deletedMode]);
 
   // Month sections, newest first. The current month needs no heading — it's
-  // simply the top of the list, as in Journal.
+  // simply the top of the list, as in Journal (unless an entry is dated ahead).
   const groups = useMemo(() => {
     if (deletedMode) return [{ key: 'deleted', label: null as string | null, entries: visible }];
     const now = new Date();
@@ -131,7 +129,7 @@ export default function EntryTimeline({
       const key = `${d.getFullYear()}-${d.getMonth()}`;
       let group = out[out.length - 1];
       if (!group || group.key !== key) {
-        group = { key, label: key === thisMonth ? null : monthHeader(d, now), entries: [] };
+        group = { key, label: key === thisMonth && !group ? null : monthHeader(d, now), entries: [] };
         out.push(group);
       }
       group.entries.push(e);
@@ -139,23 +137,13 @@ export default function EntryTimeline({
     return out;
   }, [visible, deletedMode]);
 
-  // Come back to the same place in the list after closing an entry.
+  // Another list starts at its top. (Closing an entry also runs this, but then it's still the same list.)
+  const shownList = useRef(listKey);
   useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollTop = scrollMemory.current;
-    setScrolled(el.scrollTop > 2);
-    // Only on mount: switching lists resets the memory explicitly.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const lastKey = useRef(listKey);
-  useLayoutEffect(() => {
-    if (lastKey.current === listKey) return;
-    lastKey.current = listKey;
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
-    scrollMemory.current = 0;
-  }, [listKey, scrollMemory]);
+    if (shownList.current === listKey) return;
+    shownList.current = listKey;
+    scrollRef.current?.scrollTo(0, 0);
+  }, [listKey]);
 
   const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
 
@@ -274,11 +262,7 @@ export default function EntryTimeline({
       <div
         ref={scrollRef}
         className="pane-scroll"
-        onScroll={(e) => {
-          const top = e.currentTarget.scrollTop;
-          scrollMemory.current = top;
-          setScrolled(top > 2);
-        }}
+        onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 2)}
       >
         <header className={`pane-toolbar titlebar-drag ${scrolled ? 'is-scrolled' : ''}`}>
           <div className="toolbar-start">{leading}</div>
@@ -315,7 +299,7 @@ export default function EntryTimeline({
                 placeholder="Search"
                 onChange={(e) => onQueryChange(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape' && query) {
+                  if (e.key === 'Escape' && !e.nativeEvent.isComposing && query) {
                     e.preventDefault();
                     onQueryChange('');
                   }

@@ -19,7 +19,7 @@
   position: relative;
   max-width: 760px;
   margin: 0 auto;
-  padding: 18px 48px 160px;
+  padding: 18px 48px 0;
   min-height: calc(100% - var(--titlebar-height));
   display: flex;
   flex-direction: column;
@@ -68,6 +68,7 @@
 }
 
 .editor-date {
+  flex: none;
   margin-left: -8px;
   padding: 3px 8px;
   border-radius: 8px;
@@ -143,7 +144,8 @@
   isolation: isolate;
   flex: 1;
   width: 100%;
-  min-height: 320px;
+  min-height: 480px;
+  padding-bottom: 160px; /* room to click in, to go on writing at the end */
   outline: none;
   color: var(--label);
   font-family: var(--font-text);
@@ -190,12 +192,13 @@
   color: var(--accent-text);
 }
 
-/* Text tinted with the old dark theme's "default" swatch was near-white and
-   would vanish on paper. Show it in the text colour instead; the stored entry
-   is left exactly as it is. */
+/* Text put back in the page's own colour (DEFAULT_COLOR in docImages.ts). The old
+   dark theme wrote near-white for it, which would vanish on paper; entries that
+   have it are left exactly as they are. */
+.editor-content [style*='color: rgb(1, 2, 3)'],
 .editor-content [style*='color: rgb(219, 227, 244)'],
 .editor-content font[color='#dbe3f4'] {
-  color: inherit !important;
+  color: var(--label) !important;
 }
 
 /* ─── Placed images ─────────────────────────────────────────── */
@@ -369,9 +372,7 @@ figure.doc-image[data-layout='front'] {
 
 .doc-image-bubble {
   position: absolute;
-  bottom: calc(100% + 14px);
-  left: 50%;
-  transform: translateX(-50%);
+  /* top and left are set in ImageOverlay.tsx, which keeps it in view */
   display: flex;
   align-items: center;
   gap: 2px;
@@ -386,11 +387,6 @@ figure.doc-image[data-layout='front'] {
 
 :root[data-theme='dark'] .doc-image-bubble {
   border: 0.5px solid var(--elevated-border);
-}
-
-.doc-image-bubble.below {
-  bottom: auto;
-  top: calc(100% + 14px);
 }
 
 .doc-image-btn {
@@ -681,13 +677,20 @@ figure.doc-image[data-layout='front'] {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   margin-left: auto;
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
 }
 
+.editor-journal svg {
+  flex: none;
+}
+
 .editor-journal-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--label-secondary);
 }
 
@@ -712,11 +715,18 @@ figure.doc-image[data-layout='front'] {
   filter: brightness(0.97);
 }
 
+.editor-place svg {
+  flex: none;
+}
+
 .editor-place-name {
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .editor-place-detail {
+  flex-shrink: 99; /* a long line loses the end of the region before the name */
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -815,8 +825,15 @@ figure.doc-image[data-layout='front'] {
 
 /* Location picker */
 .location-picker {
+  display: flex;
+  flex-direction: column;
   width: 320px;
+  max-height: calc(100vh - 16px); /* in a low window, the list of towns gives way */
   padding: 12px;
+}
+
+.location-picker > * {
+  flex: none;
 }
 
 .location-current {
@@ -885,7 +902,8 @@ figure.doc-image[data-layout='front'] {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-.location-results {
+.location-picker > .location-results {
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   max-height: 280px;
@@ -894,6 +912,7 @@ figure.doc-image[data-layout='front'] {
 }
 
 .location-option {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;

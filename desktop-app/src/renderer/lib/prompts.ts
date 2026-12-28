@@ -1,4 +1,5 @@
-import { escapeHtml } from './entryDigest';
+import { escapeHtml } from '../../shared/entryHtml';
+import { dayNumber } from './dates';
 
 /**
  * Writing prompts, in the spirit of Journal's reflection suggestions — but
@@ -100,8 +101,7 @@ export interface PromptContext {
 
 /** A handful of prompts for this entry, most fitting first. */
 export function pickPrompts({ hasPhotos, hasPlace, round, now = new Date() }: PromptContext, count = 5): string[] {
-  const day = Math.floor(now.getTime() / 86_400_000);
-  const rand = seeded(day * 31 + round * 7919);
+  const rand = seeded(dayNumber(now) * 31 + round * 7919);
   const hour = now.getHours();
   const timely = hour >= 5 && hour < 11 ? MORNING : hour >= 18 ? EVENING : [];
   const special = [...(hasPhotos ? PHOTOS : []), ...(hasPlace ? PLACE : [])];

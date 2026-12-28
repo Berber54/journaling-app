@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import type { FigureKind, FigureState, ImageAlign, ImageLayout } from '../lib/docImages';
 import { allowedAligns, isFloating } from '../lib/docImages';
 
@@ -33,6 +33,11 @@ const LAYOUT_OPTIONS: { layout: ImageLayout; label: string; icon: React.ReactNod
   { layout: 'front', label: 'In front of text', icon: <IconFront /> },
 ];
 
+/** Space between the toolbar and the image, and the sides of the pane. */
+const GAP = 14;
+/** The pane's own toolbar, at its top. */
+const PANE_TOOLBAR_HEIGHT = 52;
+
 const ALIGN_LABEL: Record<ImageAlign, string> = {
   left: 'Align left',
   center: 'Align centre',
@@ -50,8 +55,29 @@ export default function ImageOverlay({
   onDelete,
 }: ImageOverlayProps) {
   const aligns = allowedAligns(state.layout);
-  // Keep the bubble on screen: below the image when it's near the top.
-  const toolbarBelow = rect.top < 52;
+  const bubbleRef = useRef<HTMLDivElement | null>(null);
+
+  // Keep the toolbar in view. It's centred above the image, or below if it would
+  // cover the entry's title; if neither place is in view, it goes over the image.
+  useLayoutEffect(() => {
+    const bubble = bubbleRef.current!;
+    const { offsetWidth: width, offsetHeight: height } = bubble;
+    const image = bubble.parentElement!.getBoundingClientRect();
+    const pane = bubble.closest('.pane')!.getBoundingClientRect();
+
+    const centred = image.left + (image.width - width) / 2;
+    const left = Math.max(pane.left + GAP, Math.min(centred, pane.right - GAP - width));
+
+    const above = image.top - GAP - height;
+    const below = image.bottom + GAP;
+    const highest = pane.top + PANE_TOOLBAR_HEIGHT + GAP;
+    const isBelowInView = below + height + GAP <= pane.bottom;
+    const coversTitle = rect.top < GAP + height;
+    const top = above >= highest && !(coversTitle && isBelowInView) ? above : isBelowInView ? below : highest;
+
+    bubble.style.left = `${left - image.left}px`;
+    bubble.style.top = `${top - image.top}px`;
+  });
 
   return (
     <div
@@ -80,7 +106,8 @@ export default function ImageOverlay({
       ))}
 
       <div
-        className={`doc-image-bubble ${toolbarBelow ? 'below' : ''}`}
+        ref={bubbleRef}
+        className="doc-image-bubble"
         role="toolbar"
         aria-label="Image options"
         onPointerDown={(e) => e.stopPropagation()}

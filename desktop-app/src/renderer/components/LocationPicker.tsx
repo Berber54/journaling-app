@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { EntryLocation } from '../../shared/types';
+import { fold } from '../lib/fold';
 import { loadGazetteer, locationFromPoint, placeDetail, searchPlaces, type Gazetteer } from '../lib/geo';
 import { Popover, type AnchorRect } from './Popover';
 import { MapThumb } from './MapThumb';
@@ -26,7 +27,7 @@ export default function LocationPicker({ anchor, current, photoPoints, onPick, o
   const [gazetteer, setGazetteer] = useState<Gazetteer | null>(null);
   const [fromPhotos, setFromPhotos] = useState<EntryLocation[]>([]);
   const [active, setActive] = useState(0);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -51,23 +52,26 @@ export default function LocationPicker({ anchor, current, photoPoints, onPick, o
   const canRename = !!current && trimmed.length > 0 && trimmed !== current.name;
 
   type Option = { key: string; label: string; detail: string; icon: React.ReactNode; pick: () => void };
+  const rename: Option[] = canRename
+    ? [{
+        key: 'rename',
+        label: `Rename to “${trimmed}”`,
+        detail: 'Keeps the spot on the map',
+        icon: <Pencil size={16} />,
+        pick: () => onPick({ ...current, name: trimmed.slice(0, 200) }),
+      }]
+    : [];
+  const towns: Option[] = results.map((p) => ({
+    key: `${p.name}|${p.lat}|${p.lon}`,
+    label: p.name,
+    detail: placeDetail(p),
+    icon: <MapPin size={16} />,
+    pick: () => onPick({ name: p.name, detail: placeDetail(p), lat: p.lat, lon: p.lon }),
+  }));
+  // Enter picks the first option: the town, if its name was typed in full ("Paris" or "Paris, Texas").
+  const isTownName = results.length > 0 && fold(results[0].name) === fold(trimmed.split(',')[0]);
   const options: Option[] = [
-    ...(canRename
-      ? [{
-          key: 'rename',
-          label: `Rename to “${trimmed}”`,
-          detail: 'Keeps the spot on the map',
-          icon: <Pencil size={16} />,
-          pick: () => onPick({ ...current!, name: trimmed.slice(0, 200) }),
-        }]
-      : []),
-    ...results.map((p) => ({
-      key: `${p.name}|${p.lat}|${p.lon}`,
-      label: p.name,
-      detail: placeDetail(p),
-      icon: <MapPin size={16} />,
-      pick: () => onPick({ name: p.name, detail: placeDetail(p), lat: p.lat, lon: p.lon }),
-    })),
+    ...(isTownName ? [...towns, ...rename] : [...rename, ...towns]),
     ...(!trimmed
       ? fromPhotos.map((l) => ({
           key: `photo|${l.lat}|${l.lon}`,
@@ -80,6 +84,13 @@ export default function LocationPicker({ anchor, current, photoPoints, onPick, o
   ];
 
   useEffect(() => { setActive(0); }, [query]);
+
+  /** Highlight another option with the arrow keys, scrolling to it if need be. */
+  const moveTo = (index: number) => {
+    const next = Math.max(0, Math.min(options.length - 1, index));
+    setActive(next);
+    listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' });
+  };
 
   return (
     <Popover anchor={anchor} placement="bottom-start" onClose={onClose} ignore={ignore} className="location-picker" ariaLabel="Location">
@@ -101,7 +112,6 @@ export default function LocationPicker({ anchor, current, photoPoints, onPick, o
       <label className="location-search">
         <Search size={16} strokeWidth={2.1} />
         <input
-          ref={inputRef}
           data-autofocus
           type="search"
           value={query}
@@ -112,11 +122,11 @@ export default function LocationPicker({ anchor, current, photoPoints, onPick, o
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
-              setActive((i) => Math.min(options.length - 1, i + 1));
+              moveTo(active + 1);
             } else if (e.key === 'ArrowUp') {
               e.preventDefault();
-              setActive((i) => Math.max(0, i - 1));
-            } else if (e.key === 'Enter' && options[active]) {
+              moveTo(active - 1);
+            } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && options[active]) {
               e.preventDefault();
               options[active].pick();
             }
@@ -124,7 +134,7 @@ export default function LocationPicker({ anchor, current, photoPoints, onPick, o
         />
       </label>
 
-      <div className="location-results" role="listbox" aria-label="Places">
+      <div ref={listRef} className="location-results" role="listbox" aria-label="Places">
         {options.map((o, i) => (
           <button
             key={o.key}
@@ -132,7 +142,7 @@ export default function LocationPicker({ anchor, current, photoPoints, onPick, o
             role="option"
             aria-selected={i === active}
             className={`location-option ${i === active ? 'is-active' : ''}`}
-            onMouseEnter={() => setActive(i)}
+            onMouseMove={() => setActive(i)} // not onMouseEnter: that also comes when the list changes under a resting mouse
             onClick={o.pick}
           >
             <span className="location-option-icon">{o.icon}</span>

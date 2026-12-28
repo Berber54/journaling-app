@@ -1,10 +1,10 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type { EntryLocation, JournalEntry, JournalMedia, Notebook } from '../../shared/types';
 import type { EntryDigest } from '../lib/entryDigest';
 import { cardDate } from '../lib/dates';
 import { notebookColor } from '../lib/notebooks';
 import { project } from '../lib/geo';
-import { renderMapImage } from '../lib/mapRender';
+import { renderMapImage, worldSize } from '../lib/mapRender';
 import { usePageTheme } from './MapThumb';
 import { JournalGlyph } from './JournalIcons';
 import { BookmarkFill, Ellipsis, MapPinFill, Photo, Play, Video } from './Icons';
@@ -52,20 +52,30 @@ function Tile({ media, more = 0, className = '' }: { media: JournalMedia; more?:
   );
 }
 
+/** How far down a place tile its pin is, as in timeline.css. */
+const PIN_AT = 0.44;
+
 /** A map of where the entry was written, as Journal puts in the collage. */
-export function PlaceTile({ place, className = '' }: { place: EntryLocation; className?: string }) {
+function PlaceTile({ place, className = '' }: { place: EntryLocation; className?: string }) {
   const theme = usePageTheme();
+  const tileRef = useRef<HTMLDivElement | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    const w = project(place.lon, place.lat);
-    renderMapImage({ cx: w.x, cy: w.y, zoom: 7.2, width: 340, height: 240 }, theme, 3).then((url) => {
+    const { offsetWidth: width, offsetHeight: height } = tileRef.current!;
+    // A bigger tile shows the same stretch of country larger, not more of it.
+    const zoom = 7.2 + Math.log2(Math.max(width / 340, height / 240));
+    const { x, y } = project(place.lon, place.lat);
+    const view = { cx: x, cy: y + ((0.5 - PIN_AT) * height) / worldSize(zoom), zoom, width, height };
+    // No town names where the pin and the place's own name go.
+    const taken = { x: width / 2 - 75, y: PIN_AT * height - 18, w: 150, h: 56 };
+    renderMapImage(view, theme, 3, [taken]).then((url) => {
       if (active) setSrc(url);
     });
     return () => { active = false; };
   }, [place.lat, place.lon, theme]);
   return (
-    <div className={`tile place-tile ${className}`}>
+    <div ref={tileRef} className={`tile place-tile ${className}`}>
       {src && <img src={src} alt="" draggable={false} />}
       <span className="place-tile-pin" aria-hidden="true">
         <MapPinFill size={13} />
@@ -76,7 +86,7 @@ export function PlaceTile({ place, className = '' }: { place: EntryLocation; cla
 }
 
 /** Journal's collage: 1 wide, 2 side by side, 3 = one large + two stacked, 4+ = mosaic. */
-export function MediaCollage({ media, place }: { media: JournalMedia[]; place?: EntryLocation | null }) {
+function MediaCollage({ media, place }: { media: JournalMedia[]; place?: EntryLocation | null }) {
   const room = place ? 3 : 4;
   const shown = media.slice(0, room);
   const extra = media.length - shown.length;

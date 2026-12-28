@@ -32,6 +32,8 @@ export type Section = 'all' | 'insights' | 'places' | 'deleted' | `nb:${string}`
 
 interface SidebarProps {
   collapsed: boolean;
+  /** A sheet is open on top of it. */
+  covered: boolean;
   section: Section;
   onSelectSection: (section: Section) => void;
   notebooks: Notebook[];
@@ -55,6 +57,9 @@ function streakUnit(value: number, unit: 'day' | 'week'): string {
   if (unit === 'week') return value === 1 ? 'Week Streak' : 'Weeks Streak';
   return value === 1 ? 'Day Streak' : 'Days Streak';
 }
+
+/** The room "Places" and the count take up on their card. */
+const PLACES_CARD_HEADING = { w: 90, h: 62 };
 
 /** One of the two small figures on the Insights card. */
 function CardStat({ icon, value, label }: { icon: ReactNode; value: number; label: string }) {
@@ -92,6 +97,7 @@ function SidebarRow({
 
 export default function Sidebar({
   collapsed,
+  covered,
   section,
   onSelectSection,
   notebooks,
@@ -145,7 +151,7 @@ export default function Sidebar({
   const { streak } = insights;
 
   return (
-    <aside className={`sidebar ${collapsed ? 'is-collapsed' : ''}`} aria-hidden={collapsed} inert={collapsed}>
+    <aside className={`sidebar ${collapsed ? 'is-collapsed' : ''}`} aria-hidden={collapsed} inert={collapsed || covered}>
       <div className="sidebar-inner">
         <div className="sidebar-toolbar titlebar-drag">
           <button
@@ -205,7 +211,7 @@ export default function Sidebar({
             onClick={() => onSelectSection('places')}
             aria-label={`Places: ${places.length}`}
           >
-            <MapThumb points={cardPlaces} width={264} height={132} zoom={5.2} maxZoom={7} labels={3} className="places-card-map" />
+            <MapThumb points={cardPlaces} width={264} height={132} zoom={5.2} maxZoom={7} labels={3} heading={PLACES_CARD_HEADING} className="places-card-map" />
             <span className="places-card-scrim" aria-hidden="true" />
             <span className="places-card-label">Places</span>
             <span className="places-card-count">

@@ -22,3 +22,8 @@ if (override) {
   const pictures = process.env.JOURNAL_PICTURES;
   if (pictures) app.setPath('pictures', path.resolve(pictures));
 }
+
+// One copy of the app per data folder: two writing to the same journal could
+// damage it. A second launch ends here, and the first shows its window instead
+// (see 'second-instance' in index.ts).
+if (!app.requestSingleInstanceLock()) process.exit(0);

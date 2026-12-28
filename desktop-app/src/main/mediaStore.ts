@@ -12,6 +12,7 @@ import type { MediaKind } from '../shared/types.js';
  * Where photo and video files are kept: <data folder>/media/<id>, plus
  * <id>.part for one still downloading. A file gets its final name only once
  * it's complete and its SHA-256 checks out, so a file at a final path is whole.
+ * (`flush` puts the bytes on the disk itself, so that's true after a power cut, too.)
  */
 
 const MEDIA_DIR = path.join(app.getPath('userData'), 'media');
@@ -80,12 +81,16 @@ export async function importFile(sourcePath: string): Promise<ImportedMedia> {
   });
   const part = partPath(id);
   try {
-    await pipeline(fs.createReadStream(sourcePath), hasher, fs.createWriteStream(part));
+    await pipeline(fs.createReadStream(sourcePath), hasher, fs.createWriteStream(part, { flush: true }));
   } catch (err) {
     await fsp.rm(part, { force: true });
     throw err;
   }
   const bytes = sizeOf(part);
+  if (bytes === 0) {
+    await fsp.rm(part, { force: true });
+    throw new Error('The file is empty');
+  }
   await fsp.rename(part, finalPath(id));
   return { id, mime, kind: kindForMime(mime), bytes, sha256: hash.digest('hex') };
 }
@@ -93,7 +98,7 @@ export async function importFile(sourcePath: string): Promise<ImportedMedia> {
 /** Store bytes already in memory (version 1's photos, see database.ts). Returns the SHA-256. */
 export function writeBlobSync(id: string, data: Buffer): string {
   const part = partPath(id);
-  fs.writeFileSync(part, data);
+  fs.writeFileSync(part, data, { flush: true });
   fs.renameSync(part, finalPath(id));
   return crypto.createHash('sha256').update(data).digest('hex');
 }
@@ -101,7 +106,7 @@ export function writeBlobSync(id: string, data: Buffer): string {
 /** Add a downloaded piece to the partial file; returns its new size. */
 export async function appendPart(id: string, body: Readable): Promise<number> {
   const part = partPath(id);
-  await pipeline(body, fs.createWriteStream(part, { flags: 'a' }));
+  await pipeline(body, fs.createWriteStream(part, { flags: 'a', flush: true }));
   return sizeOf(part);
 }
 
@@ -125,8 +130,29 @@ export async function discardPart(id: string): Promise<void> {
 }
 
 export function removeLocal(id: string): void {
-  fs.rmSync(finalPath(id), { force: true });
-  fs.rmSync(partPath(id), { force: true });
+  remove(finalPath(id));
+  remove(partPath(id));
+}
+
+/** Delete a file, if it's there. If another program has it open, tidyUp() tries again at the next start. */
+function remove(file: string): void {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch (err) {
+    console.warn(`[media] Could not delete ${file} yet: ${(err as Error).message}`);
+  }
+}
+
+/**
+ * Remove the files of deleted photos and videos, and unfinished copies that
+ * belong to no record. `deleted` says of every recorded id whether it's deleted.
+ */
+export function tidyUp(deleted: Map<string, boolean>): void {
+  for (const name of fs.readdirSync(MEDIA_DIR)) {
+    const id = name.replace(/\.part$/, '');
+    const unfinished = name !== id;
+    if (deleted.get(id) || (unfinished && !deleted.has(id))) remove(path.join(MEDIA_DIR, name));
+  }
 }
 
 /** Read part of a finished file — how a video is streamed. */

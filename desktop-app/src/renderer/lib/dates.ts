@@ -79,7 +79,7 @@ export function weekNumber(dayNum: number): number {
   return Math.floor((dayNum + 4) / 7);
 }
 
-/** The six-row grid of a month, Sunday first; days outside the month are null. */
+/** A month as rows of a week, Sunday first; days outside the month are null. */
 export function monthGrid(year: number, month: number): (Date | null)[][] {
   const first = new Date(year, month, 1);
   const daysInMonth = new Date(year, month + 1, 0).getDate();

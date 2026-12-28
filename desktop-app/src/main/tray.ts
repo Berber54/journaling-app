@@ -18,7 +18,7 @@ export function createTray(iconPath: string, actions: { toggleWindow: () => void
     Menu.buildFromTemplate([
       { label: 'Show/Hide', click: actions.toggleWindow },
       // Straight to the sync engine, so it works while the window is hidden.
-      { label: 'Sync Now', click: () => void sync().catch((err) => console.error('[tray] Sync failed:', err)) },
+      { label: 'Sync Now', click: () => void sync() },
       { type: 'separator' },
       { label: 'Quit', click: actions.quit },
     ])

@@ -180,8 +180,14 @@ html, body {
   color: var(--label);
   background: var(--page);
   overflow: hidden;
+  overflow-wrap: break-word; /* a very long word breaks rather than running off the page */
+  user-select: none; /* the app's own labels can't be selected, as in any desktop app… */
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+.editor-content, input, textarea {
+  user-select: text; /* …only what people write */
 }
 
 #root {
@@ -330,6 +336,7 @@ select:focus-visible,
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important; /* or endless spinners would flicker */
     transition: none !important;
   }
 }
@@ -380,6 +387,8 @@ select:focus-visible,
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  /* What it scrolls to (the caret, say) stops short of the edge, and doesn't end up under the toolbar. */
+  scroll-padding: calc(var(--titlebar-height) + 12px) 0 32px;
   /* Room for the scrollbar is kept even when there's nothing to scroll, so
      the column doesn't shift sideways between a long list and a short one. */
   scrollbar-gutter: stable;
@@ -416,6 +425,20 @@ select:focus-visible,
 
   .app-shell:has(.sidebar:not(.is-collapsed)) .search-field {
     width: 180px;
+  }
+}
+
+/* Narrower still on Windows, whose caption buttons take up room, the editor's
+   buttons close up to fit. Change Date gives way: it's in the More menu and
+   the date line too. */
+@media (max-width: 910px) {
+  :root[data-platform='windows'] .app-shell:has(.sidebar:not(.is-collapsed)) .pane-toolbar {
+    gap: 5px;
+    padding-right: calc(var(--caption-buttons) + 6px);
+
+    .toolbar-start, .toolbar-end { gap: 5px; }
+    .capsule-btn { width: 32px; }
+    .hide-when-narrow { display: none; }
   }
 }
 

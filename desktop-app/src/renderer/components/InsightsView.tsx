@@ -21,6 +21,8 @@ import '../styles/insights.css';
 interface InsightsViewProps {
   entries: JournalEntry[];
   mediaByEntry: Map<string, JournalMedia[]>;
+  /** Off: the calendar lists titles only. */
+  showPreviews: boolean;
   leading?: React.ReactNode;
   onOpen: (id: string) => void;
 }
@@ -250,7 +252,7 @@ function firstPhoto(entry: JournalEntry, mediaByEntry: Map<string, JournalMedia[
   return media.find((m) => m.available && m.kind === 'image') ?? null;
 }
 
-function CalendarCard({ entries, mediaByEntry, onOpen }: { entries: JournalEntry[]; mediaByEntry: Map<string, JournalMedia[]>; onOpen: (id: string) => void }) {
+function CalendarCard({ entries, mediaByEntry, showPreviews, onOpen }: Omit<InsightsViewProps, 'leading'>) {
   const byDay = useMemo(() => {
     const map = new Map<string, JournalEntry[]>();
     for (const e of entries) {
@@ -266,28 +268,25 @@ function CalendarCard({ entries, mediaByEntry, onOpen }: { entries: JournalEntry
     return map;
   }, [entries]);
 
-  // Start on today if it has entries, otherwise on the latest day that does.
+  // Start on today if it has entries, otherwise on the latest day before it that does.
   const initial = useMemo(() => {
     const today = new Date();
-    if (byDay.has(dayKey(today)) || byDay.size === 0) return today;
-    let latest: Date | null = null;
-    for (const e of entries) {
-      if (e.deleted) continue;
-      const d = new Date(e.journal_date);
-      if (!latest || d > latest) latest = d;
-    }
-    return latest ?? today;
+    if (byDay.has(dayKey(today))) return today;
+    const past = entries.map((e) => new Date(e.journal_date).getTime()).filter((time) => time <= today.getTime());
+    return past.length > 0 ? new Date(past.reduce((a, b) => Math.max(a, b))) : today;
     // Only for the first render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const [selected, setSelected] = useState<Date>(initial);
   const [view, setView] = useState({ year: initial.getFullYear(), month: initial.getMonth() });
+  /** List all of the day's entries, rather than the cover photo of one. */
+  const [listed, setListed] = useState(false);
   const weeks = useMemo(() => monthGrid(view.year, view.month), [view]);
   const todayKey = dayKey(new Date());
   const selectedKey = dayKey(selected);
   const dayEntries = byDay.get(selectedKey) ?? [];
-  const cover = dayEntries.map((e) => ({ e, photo: firstPhoto(e, mediaByEntry) })).find((x) => x.photo);
+  const cover = showPreviews ? dayEntries.map((e) => ({ e, photo: firstPhoto(e, mediaByEntry) })).find((x) => x.photo) : undefined;
 
   const step = (delta: number) => {
     const d = new Date(view.year, view.month + delta, 1);
@@ -323,7 +322,7 @@ function CalendarCard({ entries, mediaByEntry, onOpen }: { entries: JournalEntry
                   count ? 'has-entries' : '',
                   day > new Date() ? 'is-future' : '',
                 ].join(' ')}
-                onClick={() => setSelected(day)}
+                onClick={() => { setSelected(day); setListed(false); }}
                 aria-label={`${day.toDateString()}${count ? `, ${count} ${plural(count, 'entry', 'entries')}` : ''}`}
                 aria-pressed={key === selectedKey}
               >
@@ -341,25 +340,31 @@ function CalendarCard({ entries, mediaByEntry, onOpen }: { entries: JournalEntry
             <span className="calendar-none-date">{longDate(selected.toISOString())}</span>
             <span>No entries on this day.</span>
           </div>
-        ) : cover && cover.photo ? (
-          <button type="button" className="calendar-cover" onClick={() => onOpen(cover.e.id)}>
-            <img src={cover.photo.url} alt="" draggable={false} />
-            <span className="calendar-cover-scrim" />
-            <span className="calendar-cover-text">
-              <strong>{entryHeading(cover.e)}</strong>
-              <small>{longDate(cover.e.journal_date)} · {timeOf(cover.e.journal_date)}</small>
-            </span>
-            {dayEntries.length > 1 && <span className="calendar-cover-more">+{dayEntries.length - 1} more</span>}
-          </button>
+        ) : cover?.photo && !listed ? (
+          <>
+            <button type="button" className="calendar-cover" onClick={() => onOpen(cover.e.id)}>
+              <img src={cover.photo.url} alt="" draggable={false} />
+              <span className="calendar-cover-scrim" />
+              <span className="calendar-cover-text">
+                <strong>{entryHeading(cover.e, showPreviews)}</strong>
+                <small>{longDate(cover.e.journal_date)} · {timeOf(cover.e.journal_date)}</small>
+              </span>
+            </button>
+            {dayEntries.length > 1 && (
+              <button type="button" className="calendar-cover-more" onClick={() => setListed(true)}>
+                +{dayEntries.length - 1} more
+              </button>
+            )}
+          </>
         ) : (
           <div className="calendar-list">
             <span className="calendar-list-date">{longDate(selected.toISOString())}</span>
             {dayEntries.map((e) => {
-              const d = digestEntry(e);
+              const text = showPreviews ? digestEntry(e).text : '';
               return (
                 <button key={e.id} type="button" className="calendar-entry" onClick={() => onOpen(e.id)}>
-                  <strong>{entryHeading(e)}</strong>
-                  {d.text && <span>{d.text}</span>}
+                  <strong>{entryHeading(e, showPreviews)}</strong>
+                  {text && <span>{text}</span>}
                   <small>{timeOf(e.journal_date)}</small>
                 </button>
               );
@@ -373,7 +378,7 @@ function CalendarCard({ entries, mediaByEntry, onOpen }: { entries: JournalEntry
 
 // ─── View ─────────────────────────────────────────────────────
 
-export default function InsightsView({ entries, mediaByEntry, leading, onOpen }: InsightsViewProps) {
+export default function InsightsView({ entries, mediaByEntry, showPreviews, leading, onOpen }: InsightsViewProps) {
   const live = useMemo(() => entries.filter((e) => !e.deleted), [entries]);
   const [scrolled, setScrolled] = useState(false);
 
@@ -506,7 +511,7 @@ export default function InsightsView({ entries, mediaByEntry, leading, onOpen }:
 
           <section className="ins-section" aria-labelledby="ins-calendar">
             <h2 id="ins-calendar" className="ins-section-title">Calendar</h2>
-            <CalendarCard entries={live} mediaByEntry={mediaByEntry} onOpen={onOpen} />
+            <CalendarCard entries={live} mediaByEntry={mediaByEntry} showPreviews={showPreviews} onOpen={onOpen} />
           </section>
         </div>
       </div>

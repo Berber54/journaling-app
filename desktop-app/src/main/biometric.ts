@@ -51,8 +51,8 @@ Write-Output "$avail"
 `;
 
 function verifyScript(reason: string): string {
-  // Strip characters that could break out of the PowerShell string literal.
-  const safeReason = reason.replace(/["`$\r\n]/g, '').slice(0, 120) || 'Unlock your journal';
+  // Strip characters that could break out of the PowerShell string literal (curly quotes end one too).
+  const safeReason = reason.replace(/["“”„`$\r\n]/g, '').slice(0, 120) || 'Unlock your journal';
   // The prompt attaches to the calling process's foreground window, and our
   // PowerShell host is hidden — so an invisible top-most window is brought to
   // the front first, which puts the prompt on top instead of behind.

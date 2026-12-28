@@ -79,6 +79,7 @@ export default function DateTimePicker({ anchor, value, onChange, onClose, ignor
                 dayKey(day) === selectedKey ? 'is-selected' : '',
                 dayKey(day) === todayKey ? 'is-today' : '',
               ].join(' ')}
+              data-autofocus={dayKey(day) === selectedKey || undefined}
               onClick={() => pickDay(day)}
               aria-label={day.toDateString()}
               aria-pressed={dayKey(day) === selectedKey}

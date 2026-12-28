@@ -32,6 +32,10 @@
   gap: 18px;
 }
 
+.journal-sheet-body > * {
+  flex: none; /* in a low window it scrolls, rather than squashing them */
+}
+
 .journal-preview {
   display: grid;
   place-items: center;

@@ -28,7 +28,9 @@ export function useLock() {
       setLoading(false);
     })();
     // The main process also locks (the lock shortcut, or leaving the window).
-    return window.electronAPI.onLockTriggered(() => setLocked(true));
+    // An open popover hears of it too: let it close first, and give the focus
+    // back to the text for the lock screen to find.
+    return window.electronAPI.onLockTriggered(() => queueMicrotask(() => setLocked(true)));
   }, []);
 
   const unlock = useCallback(async (password: string): Promise<boolean> => {

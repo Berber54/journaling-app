@@ -37,6 +37,16 @@ export interface NewEntryInput {
   location?: EntryLocation | null;
 }
 
+/** What's left to do for the open entry when the window closes. */
+export interface EntryClosing {
+  /** Edits not saved yet. */
+  unsaved: Partial<JournalEntry> | null;
+  /** Photos and videos that were taken out of it. */
+  removedMedia: string[];
+  /** It's a new entry that was left blank: throw it away. */
+  discard: boolean;
+}
+
 /** Where an entry was written — what puts it on the Places map. */
 export interface EntryLocation {
   /** A town, or whatever the user called the spot. */
@@ -160,7 +170,7 @@ export interface ExportResult {
 // ─── Sync ────────────────────────────────────────────────────
 /** What the app sends to the server's /api/sync. */
 export interface SyncRequest {
-  /** The server's clock at the end of the last sync; null the first time. */
+  /** The server's clock at the last sync; null to be sent everything. */
   lastSyncTimestamp: string | null;
   entries: JournalEntry[];
   media?: MediaRecord[];
@@ -174,6 +184,8 @@ export interface SyncResponse {
   /** Missing from a server older than protocol v3 — that's how one is spotted. */
   notebooks?: Notebook[];
   serverTimestamp: string;
+  /** True if this is everything the server has, not just what changed. (From server 1.2.) */
+  complete?: boolean;
   /** Entries edited on two devices at once; the later edit won. */
   conflicts: unknown[];
 }
@@ -187,9 +199,11 @@ export interface AuthResponse {
 export interface SyncStatus {
   online: boolean;
   lastSync: string | null;
-  /** Entries and journals not yet sent to the server. */
+  /** Changes not yet sent to the server. */
   pendingCount: number;
   syncing: boolean;
+  /** Why the last sync failed, or null if it didn't. */
+  error: string | null;
   /** Files still to upload or download. */
   pendingMediaCount: number;
   /** The file moving right now, for the progress display. */
@@ -229,10 +243,10 @@ export interface ElectronAPI {
   entryCreate: (entry: NewEntryInput) => Promise<JournalEntry>;
   entryUpdate: (id: string, updates: Partial<JournalEntry>) => Promise<JournalEntry>;
   /**
-   * A save that blocks until it's on disk, for when the window is closing and
-   * an ordinary (async) save might never arrive.
+   * Finish with the open entry because the window is closing. This one blocks
+   * until it's done: an ordinary (async) call might never arrive.
    */
-  entryUpdateSync: (id: string, updates: Partial<JournalEntry>) => { ok: boolean; error?: string };
+  entryCloseSync: (id: string, closing: EntryClosing) => { ok: boolean; error?: string };
   /** Move to Recently Deleted, where it keeps its words for 30 days. */
   entryDelete: (id: string) => Promise<void>;
   /** Entries in Recently Deleted, most recently deleted first. */

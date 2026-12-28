@@ -7,6 +7,7 @@ export function useSync() {
     lastSync: null,
     pendingCount: 0,
     syncing: false,
+    error: null,
     pendingMediaCount: 0,
     transfer: null,
     serverOutdated: false,

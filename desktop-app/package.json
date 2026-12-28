@@ -1,7 +1,7 @@
 {
   "name": "journal-desktop",
   "productName": "Journal",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Journal — a private journaling app for Windows, macOS and Linux",
   "homepage": "https://github.com/Berber54/journaling-app",
   "author": {

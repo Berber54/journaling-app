@@ -63,8 +63,8 @@ export function allowedAligns(layout: ImageLayout): ImageAlign[] {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-const num = (raw: string | null, fallback: number) => {
-  const n = Number(raw);
+const num = (raw: string | undefined, fallback: number) => {
+  const n = raw ? Number(raw) : NaN;
   return Number.isFinite(n) ? n : fallback;
 };
 
@@ -75,9 +75,9 @@ export function readFigure(fig: HTMLElement): FigureState {
   return {
     layout,
     align: rawAlign === 'left' || rawAlign === 'right' || rawAlign === 'center' ? rawAlign : DEFAULT_ALIGN,
-    width: clamp(num(fig.dataset.width ?? null, DEFAULT_WIDTH), MIN_WIDTH, MAX_WIDTH),
-    x: clamp(num(fig.dataset.x ?? null, 0), -20, 100),
-    y: Math.max(num(fig.dataset.y ?? null, 0), 0),
+    width: clamp(num(fig.dataset.width, DEFAULT_WIDTH), MIN_WIDTH, MAX_WIDTH),
+    x: clamp(num(fig.dataset.x, 0), -20, 100),
+    y: Math.max(num(fig.dataset.y, 0), 0),
   };
 }
 
@@ -156,6 +156,27 @@ export function allFigures(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FIGURE_SELECTOR));
 }
 
+/** The photo or video a node is part of, if any. */
+export function figureAround(node: EventTarget | null): HTMLElement | null {
+  if (!(node instanceof Node)) return null;
+  const el = node instanceof Element ? node : node.parentElement;
+  return el?.closest<HTMLElement>(FIGURE_SELECTOR) ?? null;
+}
+
+/** Can the app show this photo? A few kinds (HEIC, TIFF) it can't. */
+export function canShowPhoto(file: File): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const finish = (shown: boolean) => {
+      URL.revokeObjectURL(img.src);
+      resolve(shown);
+    };
+    img.onload = () => finish(true);
+    img.onerror = () => finish(false);
+    img.src = URL.createObjectURL(file);
+  });
+}
+
 function createMediaElement(kind: FigureKind): HTMLElement {
   if (kind === 'video') {
     const video = document.createElement('video');
@@ -211,7 +232,8 @@ export function hydrateMedia(root: HTMLElement, byId: Map<string, MediaSource>):
     delete fig.dataset.mediaKind;
 
     if (source?.available) {
-      element.setAttribute('src', source.url);
+      // Setting it again would restart a video that's playing.
+      if (element.getAttribute('src') !== source.url) element.setAttribute('src', source.url);
       fig.classList.remove('doc-image-missing', 'doc-image-pending');
     } else {
       element.removeAttribute('src');
@@ -227,6 +249,9 @@ export function hydrateMedia(root: HTMLElement, byId: Map<string, MediaSource>):
   }
 }
 
+/** Marks text put back in the page's own colour: the browser can give text a colour, but not take one away. */
+export const DEFAULT_COLOR = 'rgb(1, 2, 3)';
+
 /** Read the editor surface back out as storable HTML (no srcs, no styles). */
 export function serializeContent(root: HTMLElement): string {
   const clone = root.cloneNode(true) as HTMLElement;
@@ -239,6 +264,15 @@ export function serializeContent(root: HTMLElement): string {
       element.removeAttribute('src');
       element.removeAttribute('style');
     }
+  }
+  // The page's own colour and font needn't be kept. (Chrome also writes them onto the words when two lines are joined.)
+  for (const span of clone.querySelectorAll<HTMLElement>('span[style]')) {
+    if (span.parentElement?.closest('[style*="color"]')) continue; // here they undo a colour around them
+    for (const name of [...span.style]) {
+      const value = span.style.getPropertyValue(name);
+      if (value === DEFAULT_COLOR || value.startsWith('var(')) span.style.removeProperty(name);
+    }
+    if (!span.style.length) span.replaceWith(...span.childNodes);
   }
   return clone.innerHTML;
 }

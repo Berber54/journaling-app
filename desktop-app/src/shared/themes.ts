@@ -39,7 +39,7 @@ export const SYMBOL_COLORS: Record<ResolvedAppearance, string> = {
 /** Height of the title-bar strip, in CSS px. Matches `--titlebar-height`. */
 export const TITLEBAR_HEIGHT = 52;
 
-export function isAppearanceMode(value: unknown): value is AppearanceMode {
+function isAppearanceMode(value: unknown): value is AppearanceMode {
   return value === 'system' || value === 'light' || value === 'dark';
 }
 

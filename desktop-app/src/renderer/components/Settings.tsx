@@ -110,20 +110,29 @@ export default function Settings({
   };
 
   const handleChangePassword = async () => {
+    if (pinStatus === 'busy') return; // Enter was pressed twice
     if (newPassword.length < MIN_PASSWORD_LENGTH) return setPinStatus('short');
     if (newPassword !== confirmPassword) return setPinStatus('mismatch');
     setPinStatus('busy');
     const valid = await window.electronAPI.unlock(currentPassword);
     if (!valid.success) return setPinStatus('error');
     await window.electronAPI.setPin(newPassword);
+    closePasswordForm();
     setPinStatus('success');
+  };
+
+  const closePasswordForm = () => {
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
+    setPinStatus('idle');
     setChangingPassword(false);
   };
 
+  const cantSignIn = authStatus === 'loading' || !serverUrl || !username || !password;
+
   const authenticate = async (mode: 'login' | 'register') => {
+    if (cantSignIn) return;
     setAuthStatus('loading');
     setAuthMessage('');
     try {
@@ -133,9 +142,9 @@ export default function Settings({
       setAuthMessage(mode === 'login' ? 'Logged in. Your entries will sync automatically.' : 'Account created and logged in.');
       setIsConfigured(true);
       setPassword('');
-    } catch (err: any) {
+    } catch (err) {
       setAuthStatus('error');
-      setAuthMessage(err?.message || (mode === 'login' ? 'Couldn’t log in.' : 'Couldn’t create the account.'));
+      setAuthMessage((err as Error).message);
     }
   };
 
@@ -147,7 +156,6 @@ export default function Settings({
 
   const lastSync = syncStatus.lastSync ? new Date(syncStatus.lastSync).toLocaleString() : 'Never';
   const waiting = syncStatus.pendingCount + syncStatus.pendingMediaCount;
-  const cantSignIn = authStatus === 'loading' || !serverUrl || !username || !password;
 
   return (
     <Sheet title="Settings" onClose={onClose} width={600}>
@@ -232,7 +240,7 @@ export default function Settings({
                 onKeyDown={(e) => { if (e.key === 'Enter') void handleChangePassword(); }}
               />
               <div className="form-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => setChangingPassword(false)}>
+                <button type="button" className="btn btn-secondary" onClick={closePasswordForm}>
                   Cancel
                 </button>
                 <button
@@ -262,6 +270,9 @@ export default function Settings({
             Your server is running an older version. Entries and photos still sync, but journals, bookmarks and places
             will only reach your other devices once the server is updated.
           </p>
+        )}
+        {syncStatus.online && syncStatus.error && (
+          <p className="form-notice" role="status">The last sync didn’t finish. {syncStatus.error}.</p>
         )}
         <div className="form-group">
           <Field label="Server" placeholder="http://192.168.1.50:3377" value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} spellCheck={false} />

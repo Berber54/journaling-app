@@ -3,6 +3,7 @@ import type { Notebook, NotebookInput } from '../../shared/types';
 import { NOTEBOOK_COLORS, notebookColor } from '../lib/notebooks';
 import { JOURNAL_ICON_KEYS, JournalGlyph } from './JournalIcons';
 import { Check, Xmark } from './Icons';
+import { useReturnFocus } from '../hooks/useReturnFocus';
 import '../styles/journals.css';
 
 interface NotebookSheetProps {
@@ -22,13 +23,14 @@ export default function NotebookSheet({ notebook, onSave, onClose }: NotebookShe
 
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useReturnFocus();
 
   // Once, on opening — not on every render, or typing would keep re-selecting.
   useEffect(() => {
     nameRef.current?.focus();
     nameRef.current?.select();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.isComposing) {
         e.preventDefault();
         e.stopPropagation();
         closeRef.current();
@@ -82,7 +84,7 @@ export default function NotebookSheet({ notebook, onSave, onClose }: NotebookShe
             aria-label="Journal name"
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 submit();
               }

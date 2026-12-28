@@ -1,6 +1,7 @@
-// First, before anything opens the database: decides where the journal lives.
+// First, before anything opens the database: decides where the journal lives,
+// and makes sure no other copy of the app has it open.
 import './dataDir.js';
-import { app, BrowserWindow, globalShortcut, nativeTheme, protocol, type BrowserWindowConstructorOptions } from 'electron';
+import { app, BrowserWindow, globalShortcut, nativeTheme, powerMonitor, protocol, type BrowserWindowConstructorOptions } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerIpcHandlers } from './ipcHandlers.js';
@@ -44,7 +45,7 @@ function sendLock(): void {
 }
 
 function showWindow(): void {
-  if (!mainWindow) return;
+  if (!mainWindow) return createWindow(); // on a Mac the app stays open without one
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -85,6 +86,7 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      devTools: !app.isPackaged, // they'd show what's behind the lock screen
     },
     // Linux needs the window icon given; Windows and macOS show the app's own.
     icon: IS_LINUX ? path.join(APP_ROOT, 'build', 'icons', '256x256.png') : undefined,
@@ -112,6 +114,12 @@ function createWindow(): void {
   } else {
     win.loadFile(path.join(APP_ROOT, 'dist', 'renderer', 'index.html'));
   }
+
+  // The page never goes anywhere else, whatever an entry's HTML may hold.
+  win.webContents.on('will-navigate', (event) => {
+    if (event.url !== win.webContents.getURL()) event.preventDefault();
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   attachLockPolicy(win, sendLock);
 
@@ -156,17 +164,15 @@ function start(): void {
   });
   // On Wayland without the portal; locking on blur, minimise and the tray still work.
   if (!registered) console.warn(`[shortcut] ${LOCK_SHORTCUT} not registered`);
+  // A sleeping computer is an unattended one. (And lockPolicy's countdown stands still meanwhile.)
+  powerMonitor.on('suspend', sendLock);
   startNetworkMonitor();
+
+  app.on('second-instance', showWindow); // launched again while running
+  app.on('activate', showWindow); // Mac: its dock icon was clicked
 }
 
-// Linux: the app lives in the tray, so a second launch shows the running one
-// instead of opening another window on the same journal.
-if (IS_LINUX && !app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  app.on('second-instance', showWindow);
-  app.whenReady().then(start);
-}
+void app.whenReady().then(start);
 
 app.on('before-quit', () => {
   isQuitting = true;
@@ -176,11 +182,6 @@ app.on('window-all-closed', () => {
   // A Mac app stays in the dock; on Linux the tray keeps it running.
   if (IS_MAC || (IS_LINUX && hasTray())) return;
   app.quit();
-});
-
-// Mac: clicking the dock icon after closing the window opens a new one.
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 
 app.on('will-quit', () => {

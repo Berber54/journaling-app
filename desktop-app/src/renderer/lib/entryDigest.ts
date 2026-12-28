@@ -1,4 +1,6 @@
+import { looksLikeHtml } from '../../shared/entryHtml';
 import type { JournalEntry } from '../../shared/types';
+import { fold } from './fold';
 
 /**
  * What the list, search and Insights need to know about an entry, read out of
@@ -13,33 +15,13 @@ export interface EntryDigest {
   text: string;
   /** Photo/video ids in the order they appear in the entry. */
   figureIds: string[];
-  /** Title + body word count. */
-  words: number;
-  /** Lower-cased, accent-folded title + body, for search. */
+  /** Title + body word count, once wordCount has been asked for it. */
+  words?: number;
+  /** Title + body, folded for search (see fold.ts). */
   haystack: string;
 }
 
-/** Entries from before the rich-text editor are plain text, not HTML. */
-const looksLikeHtml = (s: string) => /<[a-z][\s\S]*>/i.test(s);
-
-export const escapeHtml = (text: string) =>
-  text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-
-/** An entry's content as HTML: an old plain-text entry keeps its line breaks. */
-export function contentAsHtml(content: string): string {
-  return looksLikeHtml(content) ? content : escapeHtml(content).replace(/\n/g, '<br>');
-}
-
 const BLOCKS = 'div, p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, tr';
-
-export function foldForSearch(s: string): string {
-  return s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
-}
-
-function countWords(s: string): number {
-  const m = s.match(/[\p{L}\p{N}][\p{L}\p{N}'’\-]*/gu);
-  return m ? m.length : 0;
-}
 
 const cache = new Map<string, { sig: string; digest: EntryDigest }>();
 
@@ -57,10 +39,14 @@ export function digestEntry(entry: JournalEntry): EntryDigest {
     for (const fig of Array.from(doc.querySelectorAll('figure.doc-image'))) {
       const id = fig.getAttribute('data-image-id');
       if (id) figureIds.push(id);
-      fig.remove();
+      fig.replaceWith('\n');
     }
     doc.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
-    doc.querySelectorAll(BLOCKS).forEach((el) => el.append('\n'));
+    // Before a block as well as after it: an entry's first line isn't in one.
+    for (const el of doc.querySelectorAll(BLOCKS)) {
+      el.before('\n');
+      el.append('\n');
+    }
     text = doc.body.textContent ?? '';
   } else {
     text = raw;
@@ -75,16 +61,30 @@ export function digestEntry(entry: JournalEntry): EntryDigest {
   const digest: EntryDigest = {
     text,
     figureIds,
-    words: countWords(`${entry.title} ${text}`),
-    haystack: foldForSearch(`${entry.title}\n${text}`),
+    haystack: fold(`${entry.title}\n${text}`),
   };
   cache.set(entry.id, { sig, digest });
   return digest;
 }
 
-/** What to call an entry: its title, else its first line. */
-export function entryHeading(entry: JournalEntry): string {
-  return entry.title || digestEntry(entry).text.split('\n')[0] || 'Untitled';
+const segmenter = new Intl.Segmenter('en', { granularity: 'word' });
+
+/**
+ * How many words an entry has, with its title. The segmenter also finds them in
+ * Chinese and Japanese, which don't put spaces between them.
+ */
+export function wordCount(entry: JournalEntry): number {
+  const digest = digestEntry(entry);
+  if (digest.words === undefined) {
+    const parts = [...segmenter.segment(`${entry.title} ${digest.text}`)];
+    digest.words = parts.filter((part) => part.isWordLike).length;
+  }
+  return digest.words;
+}
+
+/** What to call an entry: its title, else its first line (unless previews are off: that would show its words). */
+export function entryHeading(entry: JournalEntry, showPreviews: boolean): string {
+  return entry.title.trim() || (showPreviews && digestEntry(entry).text.split('\n')[0]) || 'Untitled';
 }
 
 export function isEntryEmpty(entry: JournalEntry): boolean {

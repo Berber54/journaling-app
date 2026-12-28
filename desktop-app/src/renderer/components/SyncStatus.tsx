@@ -38,6 +38,9 @@ export default function SyncStatus({ status }: { status: SyncStatusData }) {
     icon = <CloudSlash size={15} />;
     tone = 'is-offline';
     label = `Offline — saved on ${THIS_DEVICE}`;
+  } else if (status.error) {
+    icon = <CloudSlash size={15} />;
+    label = 'Sync problem — see Settings';
   } else if (status.pendingCount > 0 || status.pendingMediaCount > 0) {
     const n = status.pendingCount + status.pendingMediaCount;
     label = `${n} waiting to sync`;

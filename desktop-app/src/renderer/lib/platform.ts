@@ -31,6 +31,9 @@ export function keys(key: string): string {
   return IS_MAC ? `⌘${key}` : `Ctrl+${key}`;
 }
 
+/** Is that key held? On a Mac Ctrl isn't it: Ctrl+N and Ctrl+F move the caret there. */
+export const commandKeyHeld = (e: KeyboardEvent) => (IS_MAC ? e.metaKey : e.ctrlKey);
+
 /** Redo isn't Ctrl+Y on a Mac. */
 export const REDO_KEYS = IS_MAC ? '⇧⌘Z' : 'Ctrl+Y';
 

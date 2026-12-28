@@ -3,6 +3,7 @@ import type { JournalEntry, PhotoMoment, SuggestedPhoto } from '../../shared/typ
 import { promptOfTheDay } from '../lib/prompts';
 import { locationFromPoint } from '../lib/geo';
 import { longDate } from '../lib/dates';
+import { entryHeading } from '../lib/entryDigest';
 import { Sheet } from './Sheet';
 import { Calendar, Lightbulb, Photo, Sparkles } from './Icons';
 import { THIS_DEVICE } from '../lib/platform';
@@ -16,6 +17,7 @@ export interface MomentPick {
 
 interface SuggestionsSheetProps {
   entries: JournalEntry[];
+  showPreviews: boolean;
   photosEnabled: boolean;
   onEnablePhotos: () => void;
   onPrompt: (prompt: string) => void;
@@ -46,6 +48,7 @@ function dayLabel(day: string): string {
  */
 export default function SuggestionsSheet({
   entries,
+  showPreviews,
   photosEnabled,
   onEnablePhotos,
   onPrompt,
@@ -123,7 +126,7 @@ export default function SuggestionsSheet({
               return (
                 <button key={e.id} type="button" className="suggest-row" onClick={() => onOpenEntry(e.id)}>
                   <span className="suggest-row-kicker">{yearsAgoLabel(years)}</span>
-                  <span className="suggest-row-title">{e.title.trim() || 'Untitled Entry'}</span>
+                  <span className="suggest-row-title">{entryHeading(e, showPreviews)}</span>
                   <span className="suggest-row-sub">{longDate(e.journal_date)}</span>
                 </button>
               );

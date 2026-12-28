@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { Corner, OverlayRect } from '../components/ImageOverlay';
-import { type FigureState, MAX_WIDTH, MIN_WIDTH, findFigure, isFloating, readFigure, writeFigure } from '../lib/docImages';
+import {
+  type FigureState,
+  MAX_WIDTH,
+  MIN_WIDTH,
+  allFigures,
+  figureAround,
+  findFigure,
+  isFloating,
+  readFigure,
+  serializeContent,
+  writeFigure,
+} from '../lib/docImages';
+import { dropRangeAt, lineBelow, photosBesideCaret, selectRange } from '../lib/caret';
+import { commandKeyHeld } from '../lib/platform';
 
 /** Pixels the pointer has to travel before a click on a photo becomes a drag. */
 const DRAG_THRESHOLD = 4;
@@ -25,6 +38,7 @@ interface ResizeState {
   startX: number;
   startWidthPx: number;
   columnWidth: number;
+  moved: boolean;
 }
 
 /** The line (or caret) showing where a dragged photo will land. */
@@ -35,12 +49,7 @@ export interface DropIndicator {
   height: number;
 }
 
-/** The photo or video an event happened in, if any. */
-function figureFromEvent(target: EventTarget | null): HTMLElement | null {
-  if (!(target instanceof Node)) return null;
-  const el = target instanceof HTMLElement ? target : target.parentElement;
-  return el?.closest<HTMLElement>('figure.doc-image') ?? null;
-}
+const isTextBox = (target: EventTarget | null) => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 
 /**
  * Selecting, dragging, resizing and re-laying-out the photos and videos in an
@@ -58,6 +67,8 @@ export function useFigureEditing(
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const resizeRef = useRef<ResizeState | null>(null);
+  /** Puts the photo removed last back, or returns false if the entry has been edited since. */
+  const undoRemovalRef = useRef<(() => boolean) | null>(null);
   const onEditedRef = useRef(onEdited);
   onEditedRef.current = onEdited;
 
@@ -120,6 +131,7 @@ export function useFigureEditing(
       startX: clientX,
       startWidthPx: fig.getBoundingClientRect().width,
       columnWidth: root.clientWidth || 1,
+      moved: false,
     };
   }, [contentRef]);
 
@@ -129,6 +141,8 @@ export function useFigureEditing(
       const resize = resizeRef.current;
       if (resize) {
         const dx = e.clientX - resize.startX;
+        if (dx === 0 && !resize.moved) return;
+        resize.moved = true;
         const grow = resize.corner === 'ne' || resize.corner === 'se' ? dx : -dx;
         const width = ((resize.startWidthPx + grow) / resize.columnWidth) * 100;
         writeFigure(resize.fig, { width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)) });
@@ -156,8 +170,8 @@ export function useFigureEditing(
       }
 
       // Placed in the text: show where in it the photo would land.
-      const range = document.caretRangeFromPoint?.(e.clientX, e.clientY) ?? null;
-      if (!range || !root.contains(range.startContainer) || drag.fig.contains(range.startContainer)) return;
+      const range = dropRangeAt(root, e.clientX, e.clientY);
+      if (!range || figureAround(document.elementFromPoint(e.clientX, e.clientY)) === drag.fig) return;
       drag.dropRange = range;
       const { layout } = readFigure(drag.fig);
       if (layout === 'wrap') {
@@ -176,10 +190,10 @@ export function useFigureEditing(
     };
 
     const onUp = () => {
-      if (resizeRef.current) {
+      const resize = resizeRef.current;
+      if (resize) {
         resizeRef.current = null;
-        refreshOverlay();
-        onEditedRef.current();
+        if (resize.moved) onEditedRef.current(); // a click on a corner changes nothing
         return;
       }
       const drag = dragRef.current;
@@ -187,11 +201,14 @@ export function useFigureEditing(
       setDropIndicator(null);
       if (!drag) return;
       drag.fig.classList.remove('doc-image-dragging');
-      if (!drag.moved) return;
-      if (drag.mode === 'flow' && drag.dropRange) {
+      // Only a click? Or has a sync brought a newer version of the entry meanwhile, with a photo of its own?
+      if (!drag.moved || !drag.fig.isConnected) return;
+      const root = contentRef.current;
+      if (drag.mode === 'flow' && drag.dropRange && root) {
         drag.fig.remove();
         drag.dropRange.insertNode(drag.fig);
-        if (!drag.fig.nextSibling) drag.fig.after(document.createElement('br'));
+        const below = lineBelow(root, drag.fig);
+        if (document.activeElement === root) selectRange(below); // the caret may have ended up in front of the photo
       }
       refreshOverlay();
       onEditedRef.current();
@@ -209,43 +226,70 @@ export function useFigureEditing(
 
   /** A press in the text: select a photo (and maybe start dragging it), or clear the selection. */
   const onPointerDown = useCallback((e: ReactPointerEvent) => {
-    const id = figureFromEvent(e.target)?.dataset.imageId;
+    const id = figureAround(e.target)?.dataset.imageId;
     if (!id) {
       setSelectedId(null);
       return;
     }
+    // The controls of a selected video are the player's: scrubbing mustn't drag it.
+    if (id === selectedId && e.target instanceof HTMLVideoElement) return;
     e.preventDefault(); // no caret inside the photo
     setSelectedId(id);
     beginDrag(id, e.clientX, e.clientY);
-  }, [beginDrag]);
+  }, [selectedId, beginDrag]);
 
   /** Take a photo out of the entry. Its file is deleted when the entry is closed. */
   const removeFigure = useCallback((imageId: string) => {
     const root = contentRef.current;
     if (!root) return;
-    findFigure(root, imageId)?.remove();
+    const fig = findFigure(root, imageId);
+    if (!fig?.parentNode) return;
+    const { parentNode: parent, nextSibling: next } = fig;
+    fig.remove();
+    const without = serializeContent(root);
+    undoRemovalRef.current = () => {
+      const unchanged = serializeContent(root) === without && root.contains(parent) && (!next || next.parentNode === parent);
+      if (unchanged) parent.insertBefore(fig, next);
+      return unchanged;
+    };
     setSelectedId(null);
     onEditedRef.current();
   }, [contentRef]);
 
-  // While a photo is selected: a click elsewhere or Escape deselects it, and
-  // Delete or Backspace removes it.
+  /** Undo straight after removing a photo: put it back. (The browser's own undo only knows about typing.) */
+  const undoRemoval = useCallback((): boolean => {
+    if (!undoRemovalRef.current?.()) return false;
+    undoRemovalRef.current = null;
+    onEditedRef.current();
+    return true;
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const isUndo = commandKeyHeld(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z';
+      if (isUndo && !isTextBox(e.target) && undoRemoval()) e.preventDefault();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [undoRemoval]);
+
+  // While a photo is selected: a click elsewhere, Escape or moving the caret
+  // deselects it, and Delete or Backspace removes it.
   useEffect(() => {
     if (!selectedId) return;
     const onDocPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       // The overlay's own buttons keep it; a press on another photo is onPointerDown's.
-      if (target?.closest('.doc-image-overlay') || figureFromEvent(target)) return;
+      if (target?.closest('.doc-image-overlay') || figureAround(target)) return;
       setSelectedId(null);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' || /^(Arrow|Home|End|Page)/.test(e.key)) {
         setSelectedId(null);
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        const target = e.target as HTMLElement | null;
-        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+        if (isTextBox(e.target)) return;
         e.preventDefault();
-        removeFigure(selectedId);
+        if (!e.repeat) removeFigure(selectedId); // holding the key down to delete text stops at a photo
       }
     };
     document.addEventListener('pointerdown', onDocPointerDown);
@@ -255,6 +299,52 @@ export function useFigureEditing(
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [selectedId, removeFigure]);
+
+  // Next to a photo, the first Backspace or Delete selects it. The browser would
+  // delete it at once, along with any photos beside it.
+  useEffect(() => {
+    if (selectedId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const root = contentRef.current;
+      if (!root?.contains(e.target as Node) || (e.key !== 'Backspace' && e.key !== 'Delete')) return;
+      if (!window.getSelection()?.isCollapsed) return; // it's for the text that's selected
+      const beside = photosBesideCaret(root, e.key);
+      const isLoose = (fig: HTMLElement) => isFloating(readFigure(fig).layout);
+      const photo = beside.find((fig) => !isLoose(fig));
+      if (photo) {
+        e.preventDefault();
+        setSelectedId(photo.dataset.imageId ?? null);
+        return;
+      }
+      // Photos behind or in front of the text are next to the caret only in the
+      // HTML, not on the page: move them out of the key's way. And when the last
+      // letter goes, the browser clears everything: put them back.
+      if (e.key === 'Backspace') root.append(...beside);
+      else root.prepend(...beside);
+      const loose = allFigures(root).filter(isLoose);
+      setTimeout(() => {
+        const lost = loose.filter((fig) => !root.contains(fig));
+        if (lost.length === 0) return;
+        root.prepend(...lost);
+        selectRange(lineBelow(root, lost[lost.length - 1]));
+        onEditedRef.current();
+      });
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [contentRef, selectedId]);
+
+  // Arrow keys can take the caret into a photo, where typing goes nowhere: then it goes on the line below.
+  useEffect(() => {
+    const onSelectionChange = () => {
+      const root = contentRef.current;
+      const sel = window.getSelection();
+      const photo = sel?.isCollapsed ? figureAround(sel.anchorNode) : null;
+      if (photo && root?.contains(photo)) selectRange(lineBelow(root, photo));
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => document.removeEventListener('selectionchange', onSelectionChange);
+  }, [contentRef]);
 
   /** Change the selected photo's layout or alignment. */
   const updateSelected = useCallback((patch: Partial<FigureState>) => {
@@ -273,5 +363,5 @@ export function useFigureEditing(
     onEditedRef.current();
   }, [contentRef, selectedId, refreshOverlay]);
 
-  return { selectedId, setSelectedId, overlay, dropIndicator, refreshOverlay, onPointerDown, beginDrag, beginResize, updateSelected, removeFigure };
+  return { selectedId, setSelectedId, overlay, dropIndicator, onPointerDown, beginDrag, beginResize, updateSelected, removeFigure, undoRemoval };
 }

@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { AppIconTile, ArrowRight, FaceId, Fingerprint, LockFill } from './Icons';
+import { useReturnFocus } from '../hooks/useReturnFocus';
 import '../styles/lock.css';
 import { BIOMETRIC_NAME, IS_MAC, LOCK_KEYS, THIS_DEVICE } from '../lib/platform';
 
@@ -25,6 +26,7 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
   const [shaking, setShaking] = useState(false);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  useReturnFocus();
 
   const focusInput = useCallback(() => {
     setTimeout(() => inputRef.current?.focus(), 60);
@@ -66,21 +68,31 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
     focusInput();
   }, [focusInput]);
 
+  /** Wait for the main process. If it fails, say so and leave the field usable. */
+  const whileLoading = useCallback(async (work: () => Promise<void>) => {
+    setLoading(true);
+    try {
+      await work();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   const handleSubmit = useCallback(async () => {
     if (loading) return;
 
     if (hasPin) {
       // ─── Unlock ───
       if (password.length === 0) return;
-      setLoading(true);
-      const success = await onUnlock(password);
-      setLoading(false);
-      if (!success) {
+      await whileLoading(async () => {
+        if (await onUnlock(password)) return;
         setError('Incorrect password. Try again.');
         triggerShake();
         setPassword('');
         focusInput();
-      }
+      });
       return;
     }
 
@@ -104,10 +116,8 @@ export default function LockScreen({ hasPin, bioAvailable, onUnlock, onSetPin, o
       resetCreate();
       return;
     }
-    setLoading(true);
-    await onSetPin(password);
-    setLoading(false);
-  }, [loading, hasPin, password, confirm, isConfirming, onUnlock, onSetPin, triggerShake, resetCreate, focusInput]);
+    await whileLoading(() => onSetPin(password));
+  }, [loading, hasPin, password, confirm, isConfirming, onUnlock, onSetPin, whileLoading, triggerShake, resetCreate, focusInput]);
 
   // One field does all three jobs: unlock, choose a password, and repeat it.
   const repeating = !hasPin && isConfirming;

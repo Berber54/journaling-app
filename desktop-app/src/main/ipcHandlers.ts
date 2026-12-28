@@ -9,7 +9,7 @@ import { importFile } from './mediaStore.js';
 import { PHOTO_SUGGESTIONS_SETTING_KEY, recentPhotoMoments } from './photoSuggestions.js';
 import { getSyncStatus, login, onEntriesChanged, onStatusChange, register, sync } from './syncService.js';
 import { TITLEBAR_HEIGHT } from '../shared/themes.js';
-import type { WindowChrome } from '../shared/types.js';
+import type { EntryClosing, WindowChrome } from '../shared/types.js';
 
 type Handler = (...args: any[]) => unknown;
 
@@ -95,16 +95,15 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     ipcMain.handle(channel, (_event, ...args) => answer(...args));
   }
 
-  // The blocking save, sent only while the window closes: better-sqlite3 is
+  // The blocking call, sent only while the window closes: better-sqlite3 is
   // synchronous, so once returnValue is set the words are on disk.
-  ipcMain.on('entry:update-sync', (event, id: string, updates: Parameters<typeof db.updateEntry>[1]) => {
+  ipcMain.on('entry:close-sync', (event, id: string, closing: EntryClosing) => {
     try {
-      db.updateEntry(id, updates);
-      syncSoon();
+      db.closeEntry(id, closing);
       event.returnValue = { ok: true };
     } catch (err) {
-      console.error('[ipc] Synchronous save failed:', err);
-      event.returnValue = { ok: false, error: String((err as Error)?.message ?? err) };
+      console.error('[ipc] Saving while closing failed:', err);
+      event.returnValue = { ok: false, error: (err as Error).message };
     }
   });
 
@@ -119,7 +118,17 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     notify('sync:on-status-change', status);
     updateDockBadge(status.pendingCount);
   });
-  onEntriesChanged(() => notify('entry:changed'));
+  // The first change is shown at once, the next ones at most twice a second: a
+  // sync can bring in many photos, one after another.
+  let changeNotice: ReturnType<typeof setTimeout> | null = null;
+  let lastNotice = 0;
+  onEntriesChanged(() => {
+    changeNotice ??= setTimeout(() => {
+      changeNotice = null;
+      lastNotice = Date.now();
+      notify('entry:changed');
+    }, Math.max(0, lastNotice + 500 - Date.now()));
+  });
 
   // Recently Deleted keeps entries for 30 days: checked at launch, then every 6 hours.
   const purgeExpired = () => {
@@ -135,8 +144,11 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   purgeExpired();
   setInterval(purgeExpired, 6 * 60 * 60 * 1000);
 
-  // And a sync every 5 minutes, whatever happens.
-  setInterval(() => sync().catch((err) => console.error('[ipc] Periodic sync failed:', err)), 5 * 60 * 1000);
+  // And a sync every 5 minutes, whatever happens. Also on coming back to the
+  // window: an entry left open here may have been added to on another device, and
+  // going on in the old version would replace the new one.
+  setInterval(() => void sync(), 5 * 60 * 1000);
+  app.on('browser-window-focus', () => void sync());
 
   console.log('[ipc] All handlers registered');
 }
@@ -147,12 +159,12 @@ function syncSoon(): void {
   // The badge updates at once: a sync with no server returns before reporting status.
   updateDockBadge(getSyncStatus().pendingCount);
   if (syncTimer) clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => sync().catch((err) => console.error('[ipc] Sync after a change failed:', err)), 3000);
+  syncTimer = setTimeout(() => void sync(), 3000);
 }
 
-/** macOS: the dock icon shows how many entries haven't synced yet. */
+/** macOS: the dock icon shows how many changes haven't synced yet, once there's a server to sync with. */
 function updateDockBadge(pendingCount: number): void {
-  if (process.platform === 'darwin' && app.dock) app.dock.setBadge(pendingCount > 0 ? String(pendingCount) : '');
+  app.dock?.setBadge(pendingCount > 0 && db.getConfig('auth_token') ? String(pendingCount) : '');
 }
 
 async function photoPosition(file: string | null): Promise<{ lat: number; lon: number } | null> {

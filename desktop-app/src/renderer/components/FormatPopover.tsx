@@ -1,6 +1,7 @@
 import React from 'react';
 import { Popover, type AnchorRect } from './Popover';
 import { ListBullet, ListNumber, Plus } from './Icons';
+import { DEFAULT_COLOR } from '../lib/docImages';
 import { keys } from '../lib/platform';
 
 export interface ActiveFormats {
@@ -22,7 +23,7 @@ export const NO_FORMATS: ActiveFormats = {
 };
 
 /** Text colours offered in the format popover, after "default". */
-export const TEXT_COLORS: { value: string; label: string }[] = [
+const TEXT_COLORS: { value: string; label: string }[] = [
   { value: '#7a6ff0', label: 'Purple' },
   { value: '#3478f6', label: 'Blue' },
   { value: '#30b158', label: 'Green' },
@@ -36,7 +37,6 @@ interface FormatPopoverProps {
   anchor: AnchorRect;
   active: ActiveFormats;
   onCommand: (command: string, value?: string) => void;
-  onDefaultColor: () => void;
   /**
    * Opens the system colour dialog. Its input lives in the editor, not here:
    * the dialog takes focus from the window, which closes this popover.
@@ -53,7 +53,6 @@ export default function FormatPopover({
   anchor,
   active,
   onCommand,
-  onDefaultColor,
   onPickCustomColor,
   onClose,
   ignore,
@@ -111,7 +110,7 @@ export default function FormatPopover({
           type="button"
           className="fmt-swatch fmt-swatch-default"
           onMouseDown={keepSelection}
-          onClick={onDefaultColor}
+          onClick={() => onCommand('foreColor', DEFAULT_COLOR)}
           aria-label="Default colour"
           title="Default colour"
         />

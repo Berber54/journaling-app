@@ -9,21 +9,24 @@ import { getConfig } from './database.js';
  * command lock at once and don't come through here.
  *
  * The app's own dialogs (file picker, save dialog) also take focus from the
- * window. That isn't the user leaving, so a "hold" is placed first, and losing
- * focus during it doesn't lock. The hold ends when the window has focus again,
- * and lasts at most 10 minutes.
+ * window. That isn't the user leaving, so before one opens the lock is held:
+ * losing the focus just after that doesn't lock. If the window hasn't got the
+ * focus back after 10 minutes, the user has left with the dialog open, and the
+ * journal locks.
  */
 
 /** app_config key: seconds between leaving the window and the lock ('0' = immediately). */
 const LOCK_AFTER_SETTING_KEY = 'lock_after';
 
-const HOLD_LIMIT_MS = 10 * 60 * 1000;
+/** How soon after it's asked for a dialog takes the focus, and how long it may keep it. */
+const DIALOG_OPENS_WITHIN_MS = 10 * 1000;
+const DIALOG_LIMIT_MS = 10 * 60 * 1000;
 
 let lockTimer: ReturnType<typeof setTimeout> | null = null;
-let holdUntil = 0;
+let heldUntil = 0;
 
 export function holdLockForDialog(): void {
-  holdUntil = Date.now() + HOLD_LIMIT_MS;
+  heldUntil = Date.now() + DIALOG_OPENS_WITHIN_MS;
 }
 
 function lockDelayMs(): number {
@@ -40,9 +43,9 @@ export function attachLockPolicy(win: BrowserWindow, sendLock: () => void): void
   };
 
   const onLeave = (reason: 'blur' | 'minimize') => {
-    if (reason === 'blur' && Date.now() < holdUntil) return;
     clearTimer();
-    const delay = lockDelayMs();
+    const isDialog = reason === 'blur' && Date.now() < heldUntil;
+    const delay = lockDelayMs() + (isDialog ? DIALOG_LIMIT_MS : 0);
     if (delay === 0) {
       sendLock();
       return;
@@ -56,7 +59,7 @@ export function attachLockPolicy(win: BrowserWindow, sendLock: () => void): void
   win.on('blur', () => onLeave('blur'));
   win.on('minimize', () => onLeave('minimize'));
   win.on('focus', () => {
-    holdUntil = 0;
+    heldUntil = 0;
     clearTimer();
   });
   win.on('closed', clearTimer);

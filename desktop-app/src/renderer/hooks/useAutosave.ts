@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JournalEntry } from '../../shared/types';
+import { commandKeyHeld } from '../lib/platform';
 
 /** The parts of an entry the editor writes. */
 export type EntryText = Pick<JournalEntry, 'title' | 'content' | 'journal_date'>;
@@ -13,8 +14,8 @@ const RETRY_DELAY_MS = 3000;
 
 /**
  * Saving the open entry. An edit is written once typing pauses — and at once
- * whenever the user steps away: switching windows, minimising, Ctrl+S, closing
- * the window (and, in the editor, locking and leaving the entry). That's what
+ * whenever the user steps away: switching windows, minimising, Ctrl+S (and, in
+ * the editor, locking, leaving the entry and closing the window). That's what
  * keeps the last words typed before an alt-tab.
  *
  * `capture` returns the entry as it stands right now, or null if it isn't
@@ -27,13 +28,16 @@ export function useAutosave(
   onSave: (id: string, updates: Partial<JournalEntry>) => Promise<void>,
   capture: () => EntryText | null
 ) {
-  const [saveState, setSaveState] = useState<SaveState>('saved');
-  // The status only shows once something has been changed this visit.
-  const [edited, setEdited] = useState(false);
+  /** Null until something is changed this visit. */
+  const [saveState, setSaveState] = useState<SaveState | null>(null);
+  const editedRef = useRef(false);
   /** What was last handed to the database. */
   const savedRef = useRef<EntryText>(initial);
   /** Edits not handed over yet: the whole entry as it was at the last edit. */
   const pendingRef = useRef<EntryText | null>(null);
+  /** How many saves the database hasn't answered yet, and a promise for when it has. */
+  const inFlight = useRef(0);
+  const answered = useRef<Promise<unknown>>(Promise.resolve());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
@@ -41,6 +45,10 @@ export function useAutosave(
   captureRef.current = capture;
   const flushRef = useRef<() => Promise<void>>(async () => {});
 
+  const stopTimer = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
   const schedule = (delay: number) => {
     timer.current = setTimeout(() => {
       timer.current = null;
@@ -50,28 +58,28 @@ export function useAutosave(
 
   const persist = useCallback(async (payload: EntryText) => {
     savedRef.current = payload;
+    inFlight.current++;
     try {
-      await onSaveRef.current(entryId, { ...payload, updated_at: new Date().toISOString() });
+      await onSaveRef.current(entryId, payload);
       if (!pendingRef.current) setSaveState('saved');
     } catch (err) {
       console.error('[editor] Save failed; will retry.', err);
-      // Queue it again, unless newer edits have replaced it.
-      if (!pendingRef.current) pendingRef.current = payload;
+      if (savedRef.current !== payload) return; // a newer version has been handed over since
+      pendingRef.current ??= payload;
       setSaveState('error');
       if (!timer.current) schedule(RETRY_DELAY_MS);
+    } finally {
+      inFlight.current--;
     }
   }, [entryId]);
 
-  /** Write any unsaved edits now. Cheap when there are none. */
+  /** Write any unsaved edits now, and wait for those already on their way. */
   const flushSave = useCallback(async () => {
-    if (timer.current) {
-      clearTimeout(timer.current);
-      timer.current = null;
-    }
+    stopTimer();
     const payload = pendingRef.current;
-    if (!payload) return;
     pendingRef.current = null;
-    await persist(payload);
+    if (payload) answered.current = Promise.all([answered.current, persist(payload)]);
+    await answered.current;
   }, [persist]);
   flushRef.current = flushSave;
 
@@ -80,49 +88,45 @@ export function useAutosave(
     const payload = captureRef.current();
     if (!payload) return;
     pendingRef.current = payload;
+    editedRef.current = true;
     setSaveState('saving');
-    setEdited(true);
-    if (timer.current) clearTimeout(timer.current);
+    stopTimer();
     schedule(SAVE_DELAY_MS);
   }, []);
+
+  /** Hand over the unsaved edits, if any, to be written another way (the window is closing). */
+  const takeUnsaved = useCallback((): EntryText | null => {
+    stopTimer();
+    const payload = pendingRef.current;
+    pendingRef.current = null;
+    if (payload) savedRef.current = payload;
+    return payload;
+  }, []);
+
+  /** Is everything typed so far safely in the database? */
+  const isSettled = useCallback(() => pendingRef.current === null && inFlight.current === 0, []);
 
   useEffect(() => {
     const onBlur = () => { void flushSave(); };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') void flushSave();
     };
-    // Closing the window: an ordinary save might not finish before the page is
-    // gone, so this one blocks until the row is on disk.
-    const onBeforeUnload = () => {
-      if (timer.current) {
-        clearTimeout(timer.current);
-        timer.current = null;
-      }
-      const payload = pendingRef.current;
-      if (!payload) return;
-      pendingRef.current = null;
-      savedRef.current = payload;
-      const result = window.electronAPI.entryUpdateSync(entryId, { ...payload, updated_at: new Date().toISOString() });
-      if (!result.ok) console.error('[editor] Final save failed:', result.error);
-    };
     // Ctrl+S: nothing is ever more than a moment from saved, but the habit is strong.
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+      if (commandKeyHeld(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void flushSave();
       }
     };
     window.addEventListener('blur', onBlur);
     document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('beforeunload', onBeforeUnload);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [entryId, flushSave]);
+  }, [flushSave]);
 
-  return { saveState, edited, queueSave, flushSave, savedRef, pendingRef };
+  return { saveState, editedRef, queueSave, flushSave, takeUnsaved, isSettled, savedRef };
 }

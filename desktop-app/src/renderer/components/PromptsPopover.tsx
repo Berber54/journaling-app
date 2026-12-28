@@ -25,13 +25,14 @@ export default function PromptsPopover({ anchor, hasPhotos, hasPlace, onPick, on
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return; // typing Chinese, say, these keys choose a character
       if (e.key === 'ArrowRight') {
         e.preventDefault();
         setIndex((i) => Math.min(prompts.length - 1, i + 1));
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         setIndex((i) => Math.max(0, i - 1));
-      } else if (e.key === 'Enter') {
+      } else if (e.key === 'Enter' && !(e.target as Element).closest('.prompts-popover')) { // its own buttons take Enter themselves
         e.preventDefault();
         onPick(prompts[index]);
       }

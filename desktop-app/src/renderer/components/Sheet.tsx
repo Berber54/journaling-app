@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { AppIconTile, Xmark } from './Icons';
+import { useReturnFocus } from '../hooks/useReturnFocus';
 import '../styles/sheet.css';
 
 interface SheetProps {
@@ -14,12 +15,16 @@ interface SheetProps {
 
 /** A centred modal sheet, like an iPad form sheet or a macOS settings pane. */
 export function Sheet({ title, onClose, width = 560, className = '', footer, children }: SheetProps) {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useReturnFocus();
 
   useEffect(() => {
+    // Keys are for the sheet now, not for the entry behind it.
+    if (!sheetRef.current?.contains(document.activeElement)) sheetRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) {
+      if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) {
         e.preventDefault();
         closeRef.current();
       }
@@ -35,7 +40,7 @@ export function Sheet({ title, onClose, width = 560, className = '', footer, chi
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`sheet ${className}`} style={{ width }} role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={sheetRef} tabIndex={-1} className={`sheet ${className}`} style={{ width }} role="dialog" aria-modal="true" aria-label={title}>
         <header className="sheet-header">
           <button type="button" className="glass-btn sheet-close" onClick={onClose} aria-label="Close" title="Close">
             <Xmark size={17} strokeWidth={2.2} />
@@ -64,6 +69,7 @@ export function ConfirmDialog({ title, message, confirmLabel, destructive = fals
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const cancelCb = useRef(onCancel);
   cancelCb.current = onCancel;
+  useReturnFocus();
 
   useEffect(() => {
     cancelRef.current?.focus();

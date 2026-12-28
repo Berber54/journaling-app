@@ -1,5 +1,5 @@
 import type { JournalEntry, JournalMedia } from '../../shared/types';
-import { digestEntry } from './entryDigest';
+import { wordCount } from './entryDigest';
 import { dateFromDayNumber, dayNumber, weekNumber } from './dates';
 
 /**
@@ -69,15 +69,17 @@ function streakFrom(points: StreakPoint[], nowUnit: number, unit: 'day' | 'week'
 
 const live = (entries: JournalEntry[]) => entries.filter((e) => !e.deleted);
 
-const entryDays = (entries: JournalEntry[]) => live(entries).map((e) => dayNumber(new Date(e.journal_date)));
+/** The days with an entry, for the streaks. One dated ahead doesn't count yet. */
+const entryDays = (entries: JournalEntry[], now: Date) =>
+  live(entries).map((e) => dayNumber(new Date(e.journal_date))).filter((day) => day <= dayNumber(now));
 
 export function dailyStreaks(entries: JournalEntry[], now = new Date()): StreakInfo {
-  const points = entryDays(entries).map((day) => ({ unit: day, day }));
+  const points = entryDays(entries, now).map((day) => ({ unit: day, day }));
   return streakFrom(points, dayNumber(now), 'day');
 }
 
 export function weeklyStreaks(entries: JournalEntry[], now = new Date()): StreakInfo {
-  const points = entryDays(entries).map((day) => ({ unit: weekNumber(day), day }));
+  const points = entryDays(entries, now).map((day) => ({ unit: weekNumber(day), day }));
   return streakFrom(points, weekNumber(dayNumber(now)), 'week');
 }
 
@@ -115,12 +117,7 @@ export function headlineStreak(entries: JournalEntry[], now = new Date()): Headl
       extended: weekly.current.end === weekNumber(today),
     };
   }
-  return {
-    value: daily.current ? 1 : 0,
-    unit: 'day',
-    since: daily.current ? dateFromDayNumber(daily.current.start) : null,
-    extended: !!daily.current && daily.current.end === today,
-  };
+  return { value: 0, unit: 'day', since: null, extended: false };
 }
 
 /** The days of a run's first and last entries (for a weekly run, not its week boundaries). */
@@ -181,7 +178,7 @@ export function periodStats(
 
   for (const e of list) {
     const d = new Date(e.journal_date);
-    words += digestEntry(e).words;
+    words += wordCount(e);
     days.add(dayNumber(d));
     const part = partOfDay(d.getHours());
     rhythm.set(part, (rhythm.get(part) ?? 0) + 1);
@@ -241,7 +238,6 @@ export interface SidebarInsights {
   streak: HeadlineStreak;
   entriesThisYear: number;
   daysJournaled: number;
-  wordsThisYear: number;
 }
 
 export function sidebarInsights(entries: JournalEntry[], now = new Date()): SidebarInsights {
@@ -249,16 +245,12 @@ export function sidebarInsights(entries: JournalEntry[], now = new Date()): Side
   const list = live(entries);
   const days = new Set<number>();
   let entriesThisYear = 0;
-  let wordsThisYear = 0;
   for (const e of list) {
     const d = new Date(e.journal_date);
     days.add(dayNumber(d));
-    if (d.getFullYear() === year) {
-      entriesThisYear += 1;
-      wordsThisYear += digestEntry(e).words;
-    }
+    if (d.getFullYear() === year) entriesThisYear += 1;
   }
-  return { streak: headlineStreak(entries, now), entriesThisYear, daysJournaled: days.size, wordsThisYear };
+  return { streak: headlineStreak(entries, now), entriesThisYear, daysJournaled: days.size };
 }
 
 export function journaledCounts(entries: JournalEntry[], now = new Date()): { thisMonth: number; thisYear: number } {

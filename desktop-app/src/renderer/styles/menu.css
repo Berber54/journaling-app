@@ -13,6 +13,11 @@
   transform-origin: bottom center;
 }
 
+/* What has the focus when a popover opens. That goes without saying, so no ring around it. */
+.popover [data-autofocus]:focus-visible {
+  outline: none;
+}
+
 :root[data-theme='dark'] .popover {
   border: 0.5px solid var(--elevated-border);
 }
@@ -20,6 +25,8 @@
 .menu {
   min-width: 230px;
   max-width: 320px;
+  max-height: calc(100vh - 16px); /* a long list of journals scrolls */
+  overflow-y: auto;
   padding: 6px;
 }
 
@@ -34,7 +41,6 @@
   font-size: 14px;
   text-align: left;
   color: var(--label);
-  outline: none;
 }
 
 .menu-item.has-check {
@@ -44,6 +50,7 @@
 .menu-item:hover:not(:disabled),
 .menu-item:focus-visible {
   background: var(--fill);
+  outline: none;
 }
 
 .menu-item:disabled {

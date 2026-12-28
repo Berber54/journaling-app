@@ -10,6 +10,7 @@ import '../styles/export.css';
 
 interface ExportPanelProps {
   entries: JournalEntry[];
+  showPreviews: boolean;
   /** Entries ticked when the panel opens: all of them, or just one. */
   initialSelection: string[];
   onClose: () => void;
@@ -42,7 +43,7 @@ function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-export default function ExportPanel({ entries, initialSelection, onClose }: ExportPanelProps) {
+export default function ExportPanel({ entries, showPreviews, initialSelection, onClose }: ExportPanelProps) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set(initialSelection));
   const [format, setFormat] = useState<ExportFormat>('markdown');
   const [layout, setLayout] = useState<ExportLayout>('single');
@@ -101,7 +102,7 @@ export default function ExportPanel({ entries, initialSelection, onClose }: Expo
     try {
       // `null` means "everything" to the main process: sent when every entry is
       // ticked, so the export can't miss one written since the sheet opened.
-      const ids = selected.size === visible.length ? null : [...selected];
+      const ids = visible.every((e) => selected.has(e.id)) ? null : [...selected];
       const outcome = await window.electronAPI.exportRun({ ids, format, layout, includeMedia });
       if (!outcome.canceled) {
         setResult(outcome);
@@ -116,7 +117,7 @@ export default function ExportPanel({ entries, initialSelection, onClose }: Expo
     } finally {
       setBusy(false);
     }
-  }, [selected, busy, visible.length, format, layout, includeMedia]);
+  }, [selected, busy, visible, format, layout, includeMedia]);
 
   const footer = (
     <>
@@ -237,7 +238,7 @@ export default function ExportPanel({ entries, initialSelection, onClose }: Expo
                     <span className="export-check" aria-hidden="true">
                       {on && <Check size={13} strokeWidth={3} />}
                     </span>
-                    <span className="export-entry-title">{entryHeading(entry)}</span>
+                    <span className="export-entry-title">{entryHeading(entry, showPreviews)}</span>
                     <span className="export-entry-date">{shortDate(entry.journal_date)}</span>
                   </button>
                 );

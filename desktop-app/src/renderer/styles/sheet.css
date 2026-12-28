@@ -23,6 +23,11 @@
   animation: sheetIn 0.24s var(--spring);
 }
 
+/* An open sheet has the focus. That goes without saying, so no ring around it. */
+.sheet:focus-visible {
+  outline: none;
+}
+
 :root[data-theme='dark'] .sheet {
   background: #19171d;
   border: 0.5px solid var(--elevated-border);
@@ -234,6 +239,7 @@
 }
 
 .alert-title {
+  max-width: 100%;
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 700;

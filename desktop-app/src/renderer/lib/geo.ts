@@ -11,6 +11,8 @@
  * Both are loaded on first use (they're separate chunks), then kept.
  */
 
+import { fold } from './fold';
+
 // ─── Web Mercator ─────────────────────────────────────────────
 // World coordinates run 0…1 on both axes; x grows east, y grows south.
 
@@ -160,11 +162,6 @@ export function loadGazetteer(): Promise<Gazetteer> {
   return gazetteer;
 }
 
-/** Lower case, accents stripped: "São Paulo" finds "sao paulo". */
-export function fold(s: string): string {
-  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-}
-
 /** "Region, Country" — what a place shows under its name. */
 export function placeDetail(p: Pick<Place, 'region' | 'country'>): string {
   return [p.region, p.country].filter(Boolean).join(', ');
@@ -210,7 +207,7 @@ export function distanceKm(aLat: number, aLon: number, bLat: number, bLon: numbe
 }
 
 /** The town a point is in or nearest to — names a photo's GPS position. */
-export function nearestPlace(g: Gazetteer, lat: number, lon: number): Place | null {
+function nearestPlace(g: Gazetteer, lat: number, lon: number): Place | null {
   let best: Place | null = null;
   let bestD = Infinity;
   for (const p of g.places) {

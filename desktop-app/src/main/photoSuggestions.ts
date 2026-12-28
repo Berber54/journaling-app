@@ -61,13 +61,20 @@ function localDay(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function thumbnail(file: string): string {
+const THUMB_SIZE = 320;
+
+/** A small copy of a photo as a data URL, or '' if it can't be read. */
+async function thumbnail(file: string): Promise<string> {
   try {
-    const img = nativeImage.createFromPath(file);
+    // Windows and macOS make thumbnails themselves: in the background, and the
+    // right way up. On Linux the whole photo has to be decoded here.
+    const img = process.platform === 'linux'
+      ? nativeImage.createFromPath(file)
+      : await nativeImage.createThumbnailFromPath(file, { width: THUMB_SIZE, height: THUMB_SIZE });
     if (img.isEmpty()) return '';
     const { width, height } = img.getSize();
-    const scaled = width >= height ? img.resize({ width: Math.min(320, width) }) : img.resize({ height: Math.min(320, height) });
-    return `data:image/jpeg;base64,${scaled.toJPEG(72).toString('base64')}`;
+    const small = img.resize({ width: Math.round(width * Math.min(1, THUMB_SIZE / Math.max(width, height))) });
+    return `data:image/jpeg;base64,${small.toJPEG(72).toString('base64')}`;
   } catch {
     return '';
   }
@@ -95,14 +102,16 @@ export async function recentPhotoMoments(): Promise<PhotoMoment[]> {
     byDay.set(key, list);
   }
 
-  const days = [...byDay.keys()].sort().reverse().slice(0, MAX_DAYS);
-  return days.map((day) => ({
-    day,
-    photos: byDay
-      .get(day)!
-      .sort((a, b) => a.takenAt.localeCompare(b.takenAt))
-      .slice(0, PHOTOS_PER_DAY)
-      .map((p) => ({ ...p, thumb: thumbnail(p.path) }))
-      .filter((p) => p.thumb !== ''),
-  })).filter((m) => m.photos.length > 0);
+  const moments: PhotoMoment[] = [];
+  for (const day of [...byDay.keys()].sort().reverse().slice(0, MAX_DAYS)) {
+    const ofDay = byDay.get(day)!.sort((a, b) => a.takenAt.localeCompare(b.takenAt)).slice(0, PHOTOS_PER_DAY);
+    const shown: SuggestedPhoto[] = [];
+    for (const photo of ofDay) {
+      await new Promise(setImmediate); // let other work through between photos
+      const thumb = await thumbnail(photo.path);
+      if (thumb) shown.push({ ...photo, thumb });
+    }
+    if (shown.length > 0) moments.push({ day, photos: shown });
+  }
+  return moments;
 }

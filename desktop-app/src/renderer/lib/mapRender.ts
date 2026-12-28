@@ -106,11 +106,19 @@ function tracePaths(
   }
 }
 
+/** A rectangle on the map, in CSS px. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface LabelOptions {
   /** At most this many town names. */
   max: number;
-  /** Leave these screen rectangles clear (pins). */
-  avoid?: { x: number; y: number; w: number; h: number }[];
+  /** Keep names out of these places (pins, headings). */
+  avoid?: Box[];
   /** Smaller type for thumbnails. */
   compact?: boolean;
 }
@@ -131,8 +139,8 @@ function townPositions(g: Gazetteer): Float64Array {
 
 function drawLabels(ctx: CanvasRenderingContext2D, view: MapView, g: Gazetteer, theme: MapTheme, opts: LabelOptions): void {
   const xy = townPositions(g);
-  const taken: { x: number; y: number; w: number; h: number }[] = [...(opts.avoid ?? [])];
-  const overlaps = (r: { x: number; y: number; w: number; h: number }) =>
+  const taken: Box[] = [...(opts.avoid ?? [])];
+  const overlaps = (r: Box) =>
     taken.some((t) => r.x < t.x + t.w && r.x + r.w > t.x && r.y < t.y + t.h && r.y + r.h > t.y);
   const fontSize = opts.compact ? 10 : 11.5;
   const margin = 4;
@@ -251,10 +259,11 @@ const tileCache = new Map<string, string>();
 export async function renderMapImage(
   view: Omit<MapView, 'dpr'>,
   themeName: 'light' | 'dark',
-  labels = 6
+  labels: number,
+  avoid: Box[]
 ): Promise<string> {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const key = [view.cx.toFixed(5), view.cy.toFixed(5), view.zoom.toFixed(2), view.width, view.height, themeName, labels, dpr].join('|');
+  const key = [view.cx.toFixed(5), view.cy.toFixed(5), view.zoom.toFixed(2), view.width, view.height, themeName, labels, dpr, JSON.stringify(avoid)].join('|');
   const hit = tileCache.get(key);
   if (hit) return hit;
   const [world, gazetteer] = await Promise.all([loadWorld(detailFor(view.zoom)), labels > 0 ? loadGazetteer() : null]);
@@ -263,7 +272,7 @@ export async function renderMapImage(
   canvas.height = Math.round(view.height * dpr);
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
-  drawMap(ctx, { ...view, dpr }, world, MAP_THEMES[themeName], gazetteer ? { gazetteer, max: labels, compact: true } : undefined);
+  drawMap(ctx, { ...view, dpr }, world, MAP_THEMES[themeName], gazetteer ? { gazetteer, max: labels, compact: true, avoid } : undefined);
   const url = canvas.toDataURL('image/png');
   if (tileCache.size > 200) tileCache.clear();
   tileCache.set(key, url);

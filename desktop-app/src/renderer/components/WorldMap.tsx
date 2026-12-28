@@ -37,34 +37,35 @@ interface Cluster {
   label: string;
 }
 
-/** Pins closer than this (in pixels, roughly) are grouped into one. */
-const CELL = 70;
+/** Pins closer than this on screen are grouped into one: about the size of a photo pin, so that they never overlap. */
+const TOO_CLOSE = 64;
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 10.5;
 const clampZoom = (zoom: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
 
 /** Group pins that would overlap on screen; the newest entry speaks for the group. */
 function clusterPins(pins: MapPinData[], view: MapView): Cluster[] {
-  const cells = new Map<string, MapPinData[]>();
-  const sorted = [...pins].sort((a, b) => b.time - a.time);
-  for (const pin of sorted) {
-    const w = project(pin.lon, pin.lat);
-    const { sx, sy } = toScreen(view, w.x, w.y);
-    if (sx < -CELL || sy < -CELL || sx > view.width + CELL || sy > view.height + CELL) continue;
-    const key = `${Math.floor(sx / CELL)}:${Math.floor(sy / CELL)}`;
-    const list = cells.get(key) ?? [];
-    list.push(pin);
-    cells.set(key, list);
+  const groups: { x: number; y: number; members: MapPinData[] }[] = [];
+  for (const pin of [...pins].sort((a, b) => b.time - a.time)) {
+    const { x, y } = project(pin.lon, pin.lat);
+    // Measured on the world, not on the screen, so that dragging the map doesn't regroup them.
+    const near = groups.find((g) => {
+      const dx = Math.abs(x - g.x);
+      const across = Math.min(dx, 1 - dx); // the world is round
+      return Math.max(across, Math.abs(y - g.y)) * worldSize(view.zoom) < TOO_CLOSE;
+    });
+    if (near) near.members.push(pin);
+    else groups.push({ x, y, members: [pin] });
   }
-  const out: Cluster[] = [];
-  for (const [key, members] of cells) {
-    const lead = members[0];
-    const w = project(lead.lon, lead.lat);
-    const { sx, sy } = toScreen(view, w.x, w.y);
-    const withPhoto = members.find((m) => m.photo && m.photo.available && m.photo.kind === 'image');
-    out.push({ key, ids: members.map((m) => m.id), sx, sy, photo: withPhoto?.photo ?? null, label: lead.label });
-  }
-  return out;
+  return groups
+    .map(({ x, y, members }) => ({
+      key: members[0].id,
+      ids: members.map((m) => m.id),
+      ...toScreen(view, x, y),
+      photo: members.find((m) => m.photo)?.photo ?? null,
+      label: members[0].label,
+    }))
+    .filter(({ sx, sy }) => sx > -50 && sy > -10 && sx < view.width + 50 && sy < view.height + 90); // a photo stands above its spot
 }
 
 export default function WorldMap({ pins, selected, onSelect, insetRight = 0, insetTop = 0 }: WorldMapProps) {
@@ -131,6 +132,7 @@ export default function WorldMap({ pins, selected, onSelect, insetRight = 0, ins
   }, [size.width, fitAll]);
 
   const fullView: MapView | null = view && size.width ? { ...view, width: size.width, height: size.height, dpr: window.devicePixelRatio || 1 } : null;
+  const clusters = useMemo(() => (fullView ? clusterPins(pins, fullView) : []), [pins, fullView?.cx, fullView?.cy, fullView?.zoom, fullView?.width, fullView?.height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Paint ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -145,7 +147,7 @@ export default function WorldMap({ pins, selected, onSelect, insetRight = 0, ins
       if (canvas.height !== h) canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
-      const avoid = clusterPins(pins, fullView).map((c) =>
+      const avoid = clusters.map((c) =>
         c.photo ? { x: c.sx - 34, y: c.sy - 76, w: 68, h: 78 } : { x: c.sx - 18, y: c.sy - 40, w: 36, h: 42 }
       );
       // Fewer names when zoomed far out, as on a real map: the pins matter more.
@@ -232,7 +234,6 @@ export default function WorldMap({ pins, selected, onSelect, insetRight = 0, ins
     }
   };
 
-  const clusters = useMemo(() => (fullView ? clusterPins(pins, fullView) : []), [pins, fullView?.cx, fullView?.cy, fullView?.zoom, fullView?.width, fullView?.height]); // eslint-disable-line react-hooks/exhaustive-deps
   const selectedSet = useMemo(() => new Set(selected ?? []), [selected]);
 
   // When the panel opens over the pin that opened it, slide the map so the pin

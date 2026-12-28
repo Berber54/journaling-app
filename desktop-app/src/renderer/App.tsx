@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { Activity, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import LockScreen from './components/LockScreen';
 import Sidebar, { type Section } from './components/Sidebar';
 import EntryTimeline, { type EntryFilter } from './components/EntryTimeline';
@@ -20,13 +20,14 @@ import { useSync } from './hooks/useSync';
 import { useAppearance } from './hooks/useAppearance';
 import { useSetting } from './hooks/useSetting';
 import { useMediaIndex } from './hooks/useMediaIndex';
+import { useToday } from './hooks/useToday';
 import { sidebarInsights } from './lib/insights';
 import { isEntryEmpty } from './lib/entryDigest';
 import { promptHtml } from './lib/prompts';
 import { entryNotebookId, FALLBACK_NOTEBOOK } from './lib/notebooks';
 import { SURFACE_COLORS, SYMBOL_COLORS, type ChromeSurface } from '../shared/themes';
 import { DEFAULT_NOTEBOOK_ID, type JournalEntry, type Notebook } from '../shared/types';
-import { THIS_DEVICE, keys } from './lib/platform';
+import { THIS_DEVICE, commandKeyHeld, keys } from './lib/platform';
 
 /** app_config key holding whether the sidebar is collapsed (local to this device). */
 const SIDEBAR_SETTING_KEY = 'sidebar_collapsed';
@@ -84,19 +85,20 @@ export default function App() {
 
   const editorRef = useRef<EditorHandle | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
-  const timelineScroll = useRef(0);
-  // Entries made with "+" this session. Closed with nothing in them, they're
-  // discarded — Journal doesn't keep blank entries either.
+  // Entries just made with "+", until they're closed. Closed with nothing in
+  // them, they're discarded — Journal doesn't keep blank entries either.
   const freshIds = useRef<Set<string>>(new Set());
-  const autoFocusId = useRef<string | null>(null);
 
   const live = useMemo(() => entries.filter((e) => !e.deleted), [entries]);
   const editingEntry = editingId ? live.find((e) => e.id === editingId) ?? null : null;
   // What the lists, counts and Insights show: a just-made entry stays out of
   // them until something is written in it (it's discarded if nothing is).
+  // Listed again at midnight, so streaks and "this month" are counted anew.
+  const today = useToday();
   const listed = useMemo(
     () => live.filter((e) => !(freshIds.current.has(e.id) && isEntryEmpty(e))),
-    [live]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [live, today]
   );
 
   const notebookOf = useCallback(
@@ -163,12 +165,14 @@ export default function App() {
 
   const openEntry = useCallback(async (id: string) => {
     if (editingId && editingId !== id) await leaveEditor();
-    autoFocusId.current = null;
     setEditingId(id);
   }, [editingId, leaveEditor]);
 
   /** New entries go into the journal on screen, or the default one. */
   const targetNotebook = scopedNotebook && scopedNotebook.id !== DEFAULT_NOTEBOOK_ID ? scopedNotebook.id : null;
+
+  /** Making an entry takes a moment: only one at a time, however fast Ctrl+N is pressed. */
+  const isStarting = useRef(false);
 
   /**
    * Make an entry and open it. `prepare` runs in between — for attachments,
@@ -178,14 +182,18 @@ export default function App() {
     init: Partial<Parameters<typeof create>[0]> = {},
     prepare?: (entry: JournalEntry) => Promise<void>
   ) => {
-    await leaveEditor();
-    const entry = await create({ title: '', content: '', journal_date: new Date().toISOString(), notebook_id: targetNotebook, ...init });
-    freshIds.current.add(entry.id);
-    if (prepare) await prepare(entry);
-    autoFocusId.current = entry.id;
-    if (section === 'insights' || section === 'places' || section === 'deleted') setSection('all');
-    setEditingId(entry.id);
-    return entry;
+    if (isStarting.current) return;
+    isStarting.current = true;
+    try {
+      await leaveEditor();
+      const entry = await create({ title: '', content: '', journal_date: new Date().toISOString(), notebook_id: targetNotebook, ...init });
+      freshIds.current.add(entry.id);
+      if (prepare) await prepare(entry);
+      if (section === 'insights' || section === 'places' || section === 'deleted') setSection('all');
+      setEditingId(entry.id);
+    } finally {
+      isStarting.current = false;
+    }
   }, [leaveEditor, create, section, targetNotebook]);
 
   const handleNewEntry = useCallback(() => { void startEntry(); }, [startEntry]);
@@ -193,10 +201,8 @@ export default function App() {
   const handleEditorClose = useCallback(({ empty }: EditorCloseInfo) => {
     const id = editingId;
     setEditingId(null);
-    if (id && empty && freshIds.current.has(id)) {
-      freshIds.current.delete(id);
-      void discard(id);
-    }
+    // Closed once with something in it, it's an entry like any other.
+    if (id && freshIds.current.delete(id) && empty) void discard(id);
     void refreshMedia();
   }, [editingId, discard, refreshMedia]);
 
@@ -316,14 +322,14 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // A sheet is modal: nothing behind it should react to shortcuts.
-      if (locked || sheetOpen || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (locked || sheetOpen || !commandKeyHeld(e) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === '\\') {
         e.preventDefault();
         toggleSidebar();
       } else if (key === 'n' && !e.shiftKey) {
         e.preventDefault();
-        handleNewEntry();
+        if (!e.repeat) handleNewEntry(); // not again and again while the keys are held
       } else if (key === ',') {
         e.preventDefault();
         setSettingsOpen(true);
@@ -421,6 +427,7 @@ export default function App() {
       <div className={`app-shell ${locked ? 'is-locked' : ''}`} inert={locked} aria-hidden={locked}>
         <Sidebar
           collapsed={sidebarCollapsed}
+          covered={sheetOpen}
           section={section}
           onSelectSection={(s) => { void selectSection(s); }}
           notebooks={notebooks}
@@ -439,15 +446,65 @@ export default function App() {
           onDeleteNotebook={requestDeleteNotebook}
         />
 
-        <main className="app-main">
-          {editingEntry ? (
+        <main className="app-main" inert={sheetOpen}>
+          {/* The page an entry was opened from waits underneath, so that closing the
+              entry comes back to the same place in the list, the map or the calendar. */}
+          <Activity mode={editingEntry ? 'hidden' : 'visible'}>
+            {section === 'insights' ? (
+              <InsightsView
+                entries={listed}
+                mediaByEntry={mediaByEntry}
+                showPreviews={showPreviews}
+                leading={sidebarButton}
+                onOpen={(id) => { void openEntry(id); }}
+              />
+            ) : section === 'places' ? (
+              <PlacesView
+                entries={listed}
+                mediaByEntry={mediaByEntry}
+                notebookOf={notebookOf}
+                showPreviews={showPreviews}
+                leading={sidebarButton}
+                onOpen={(id) => { void openEntry(id); }}
+                onMenu={placesCardMenu}
+              />
+            ) : (
+              <EntryTimeline
+                mode={section === 'deleted' ? 'deleted' : 'entries'}
+                entries={timelineEntries}
+                title={timelineTitle}
+                filter={filter}
+                onFilterChange={setFilter}
+                mediaByEntry={mediaByEntry}
+                notebooks={notebooks}
+                notebookOf={notebookOf}
+                showPreviews={showPreviews}
+                query={query}
+                onQueryChange={setQuery}
+                searchRef={searchRef}
+                leading={sidebarButton}
+                listKey={`${section}|${filter}`}
+                onOpen={(id) => { void openEntry(id); }}
+                onNew={handleNewEntry}
+                onSuggestions={() => setSuggestionsOpen(true)}
+                onToggleBookmark={toggleBookmark}
+                onMove={moveEntry}
+                onExport={(ids) => setExportSelection(ids)}
+                onDelete={requestDelete}
+                onRestore={(ids) => { void restoreEntries(ids); }}
+                onPurge={purgeEntries}
+              />
+            )}
+          </Activity>
+
+          {editingEntry && (
             <JournalEditor
               key={editingEntry.id}
               ref={editorRef}
               entry={editingEntry}
               notebook={notebookOf(editingEntry)}
               notebooks={notebooks}
-              autoFocus={autoFocusId.current === editingEntry.id}
+              isNew={freshIds.current.has(editingEntry.id)}
               leading={sidebarButton}
               onSave={handleSave}
               onClose={handleEditorClose}
@@ -456,45 +513,6 @@ export default function App() {
               onExport={() => setExportSelection([editingEntry.id])}
               onRequestDelete={() => requestDelete(editingEntry.id)}
               onMediaChanged={() => { void refreshMedia(); }}
-            />
-          ) : section === 'insights' ? (
-            <InsightsView entries={listed} mediaByEntry={mediaByEntry} leading={sidebarButton} onOpen={(id) => { void openEntry(id); }} />
-          ) : section === 'places' ? (
-            <PlacesView
-              entries={listed}
-              mediaByEntry={mediaByEntry}
-              notebookOf={notebookOf}
-              showPreviews={showPreviews}
-              leading={sidebarButton}
-              onOpen={(id) => { void openEntry(id); }}
-              onMenu={placesCardMenu}
-            />
-          ) : (
-            <EntryTimeline
-              mode={section === 'deleted' ? 'deleted' : 'entries'}
-              entries={timelineEntries}
-              title={timelineTitle}
-              filter={filter}
-              onFilterChange={setFilter}
-              mediaByEntry={mediaByEntry}
-              notebooks={notebooks}
-              notebookOf={notebookOf}
-              showPreviews={showPreviews}
-              query={query}
-              onQueryChange={setQuery}
-              searchRef={searchRef}
-              leading={sidebarButton}
-              scrollMemory={timelineScroll}
-              listKey={`${section}|${filter}`}
-              onOpen={(id) => { void openEntry(id); }}
-              onNew={handleNewEntry}
-              onSuggestions={() => setSuggestionsOpen(true)}
-              onToggleBookmark={toggleBookmark}
-              onMove={moveEntry}
-              onExport={(ids) => setExportSelection(ids)}
-              onDelete={requestDelete}
-              onRestore={(ids) => { void restoreEntries(ids); }}
-              onPurge={purgeEntries}
             />
           )}
         </main>
@@ -530,6 +548,7 @@ export default function App() {
         {suggestionsOpen && (
           <SuggestionsSheet
             entries={listed}
+            showPreviews={showPreviews}
             photosEnabled={photoSuggestions}
             onEnablePhotos={() => setPhotoSuggestSetting('true')}
             onPrompt={(p) => { void startFromPrompt(p); }}
@@ -555,7 +574,7 @@ export default function App() {
         )}
 
         {exportSelection && (
-          <ExportPanel entries={listed} initialSelection={exportSelection} onClose={() => setExportSelection(null)} />
+          <ExportPanel entries={listed} showPreviews={showPreviews} initialSelection={exportSelection} onClose={() => setExportSelection(null)} />
         )}
 
         {confirm && (
