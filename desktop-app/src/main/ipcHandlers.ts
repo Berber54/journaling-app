@@ -14,6 +14,23 @@ import type { EntryClosing, WindowChrome } from '../shared/types.js';
 type Handler = (...args: any[]) => unknown;
 
 /**
+ * A sync can move hundreds of photos, one after another, and telling the page
+ * means looking at every photo's file. So the first change is passed on at once,
+ * and the next ones at most twice a second.
+ */
+function atMostTwiceASecond(tell: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastTime = -Infinity;
+  return () => {
+    timer ??= setTimeout(() => {
+      timer = null;
+      lastTime = performance.now();
+      tell();
+    }, Math.max(0, lastTime + 500 - performance.now()));
+  };
+}
+
+/**
  * Everything the page can ask of the main process. Each channel name has a
  * matching function in preload/index.cts, which is how the page calls it.
  * `getWindow` returns the current window (on a Mac it can be closed and re-opened).
@@ -114,21 +131,11 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     return exportJournals(BrowserWindow.fromWebContents(event.sender), options);
   });
 
-  onStatusChange((status) => {
-    notify('sync:on-status-change', status);
-    updateDockBadge(status.pendingCount);
-  });
-  // The first change is shown at once, the next ones at most twice a second: a
-  // sync can bring in many photos, one after another.
-  let changeNotice: ReturnType<typeof setTimeout> | null = null;
-  let lastNotice = 0;
-  onEntriesChanged(() => {
-    changeNotice ??= setTimeout(() => {
-      changeNotice = null;
-      lastNotice = Date.now();
-      notify('entry:changed');
-    }, Math.max(0, lastNotice + 500 - Date.now()));
-  });
+  onStatusChange(atMostTwiceASecond(() => {
+    notify('sync:on-status-change', getSyncStatus());
+    updateDockBadge();
+  }));
+  onEntriesChanged(atMostTwiceASecond(() => notify('entry:changed')));
 
   // Recently Deleted keeps entries for 30 days: checked at launch, then every 6 hours.
   const purgeExpired = () => {
@@ -157,14 +164,15 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
 function syncSoon(): void {
   // The badge updates at once: a sync with no server returns before reporting status.
-  updateDockBadge(getSyncStatus().pendingCount);
+  updateDockBadge();
   if (syncTimer) clearTimeout(syncTimer);
   syncTimer = setTimeout(() => void sync(), 3000);
 }
 
 /** macOS: the dock icon shows how many changes haven't synced yet, once there's a server to sync with. */
-function updateDockBadge(pendingCount: number): void {
-  app.dock?.setBadge(pendingCount > 0 && db.getConfig('auth_token') ? String(pendingCount) : '');
+function updateDockBadge(): void {
+  const waiting = db.getConfig('auth_token') ? db.getPendingCount() : 0;
+  app.dock?.setBadge(waiting > 0 ? String(waiting) : '');
 }
 
 async function photoPosition(file: string | null): Promise<{ lat: number; lon: number } | null> {

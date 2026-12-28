@@ -26,7 +26,7 @@ let running: Promise<SyncResult> | null = null;
 let askedAgain = false;
 let lastError: string | null = null;
 let currentTransfer: MediaTransferProgress | null = null;
-let statusListener: ((status: SyncStatus) => void) | null = null;
+let statusListener: (() => void) | null = null;
 let changesListener: (() => void) | null = null;
 
 /**
@@ -38,7 +38,8 @@ let signIns = 0;
 /** The sync protocol the server last answered with: '2' (no journals, bookmarks or places) or '3'. */
 const SERVER_PROTOCOL = 'server_protocol';
 
-export function onStatusChange(listener: (status: SyncStatus) => void): void {
+/** Called whenever getSyncStatus() has something new to say. */
+export function onStatusChange(listener: () => void): void {
   statusListener = listener;
 }
 
@@ -60,15 +61,11 @@ export function getSyncStatus(): SyncStatus {
   };
 }
 
-function emitStatus(): void {
-  statusListener?.(getSyncStatus());
-}
-
 /** Set by the network monitor. Coming back online starts a sync. */
 export function setOnlineStatus(online: boolean): void {
   const cameOnline = online && !isOnline;
   isOnline = online;
-  emitStatus();
+  statusListener?.();
   if (cameOnline) {
     console.log('[sync] Back online — syncing');
     void sync();
@@ -89,10 +86,10 @@ export async function sync(): Promise<SyncResult> {
   askedAgain = false;
   running = syncOnce().finally(() => {
     running = null;
-    emitStatus();
+    statusListener?.();
     if (askedAgain) void sync();
   });
-  emitStatus();
+  statusListener?.();
   return running;
 }
 
@@ -111,7 +108,7 @@ async function syncOnce(): Promise<SyncResult> {
       },
       onProgress: (progress) => {
         currentTransfer = progress;
-        emitStatus();
+        statusListener?.();
       },
       onDownloaded: () => changesListener?.(),
     });

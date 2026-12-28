@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerIpcHandlers } from './ipcHandlers.js';
 import { startNetworkMonitor, stopNetworkMonitor } from './networkMonitor.js';
-import { closeDatabase, getConfig } from './database.js';
+import { getConfig } from './database.js';
 import { MEDIA_SCHEME_PRIVILEGES, registerMediaProtocol } from './mediaProtocol.js';
 import { attachLockPolicy } from './lockPolicy.js';
 import { createTray, destroyTray, hasTray } from './tray.js';
@@ -184,9 +184,10 @@ app.on('window-all-closed', () => {
   app.quit();
 });
 
+// The database isn't closed here, as a sync may still be finishing: better-sqlite3
+// closes it at the very end, when nothing can run any more.
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   stopNetworkMonitor();
-  closeDatabase();
   destroyTray();
 });

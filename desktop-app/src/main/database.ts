@@ -833,7 +833,3 @@ export function setConfig(key: string, value: string): void {
 export function deleteConfig(key: string): void {
   db.prepare('DELETE FROM app_config WHERE key = ?').run(key);
 }
-
-export function closeDatabase(): void {
-  db.close();
-}

@@ -26,7 +26,7 @@ let lockTimer: ReturnType<typeof setTimeout> | null = null;
 let heldUntil = 0;
 
 export function holdLockForDialog(): void {
-  heldUntil = Date.now() + DIALOG_OPENS_WITHIN_MS;
+  heldUntil = performance.now() + DIALOG_OPENS_WITHIN_MS;
 }
 
 function lockDelayMs(): number {
@@ -44,7 +44,7 @@ export function attachLockPolicy(win: BrowserWindow, sendLock: () => void): void
 
   const onLeave = (reason: 'blur' | 'minimize') => {
     clearTimer();
-    const isDialog = reason === 'blur' && Date.now() < heldUntil;
+    const isDialog = reason === 'blur' && performance.now() < heldUntil;
     const delay = lockDelayMs() + (isDialog ? DIALOG_LIMIT_MS : 0);
     if (delay === 0) {
       sendLock();
