@@ -153,8 +153,10 @@
 
   --titlebar-height: 52px;
   /* Width of the system minimise / maximise / close buttons drawn over the
-     page's top-right corner (3 × 46 px). Toolbars keep clear of it. */
-  --caption-buttons: 138px;
+     page's top-right corner (3 × 46 px). Toolbars keep clear of it. The buttons
+     keep their size when the page is zoomed (Ctrl + and −): their height, 52 px
+     at 100 %, tells how much that is in the page's own pixels. */
+  --caption-buttons: calc(env(titlebar-area-height, 52px) * 138 / 52);
   --sidebar-width: 292px;
 
   --radius-card: 20px;

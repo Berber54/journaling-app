@@ -7,8 +7,7 @@ import {
   type AppearanceMode,
   type ResolvedAppearance,
 } from '../../shared/themes';
-
-const DARK_QUERY = '(prefers-color-scheme: dark)';
+import { useMediaQuery } from './useMediaQuery';
 
 /**
  * Light / Dark / Automatic. The resolved mode is stamped on <html> as
@@ -18,7 +17,7 @@ const DARK_QUERY = '(prefers-color-scheme: dark)';
  */
 export function useAppearance() {
   const [mode, setModeState] = useState<AppearanceMode>(DEFAULT_APPEARANCE);
-  const [systemDark, setSystemDark] = useState(() => window.matchMedia(DARK_QUERY).matches);
+  const systemDark = useMediaQuery('(prefers-color-scheme: dark)');
 
   useEffect(() => {
     let active = true;
@@ -26,13 +25,6 @@ export function useAppearance() {
       if (active) setModeState(resolveAppearanceMode(saved));
     });
     return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    const query = window.matchMedia(DARK_QUERY);
-    const onChange = () => setSystemDark(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
   }, []);
 
   const resolved: ResolvedAppearance = resolveAppearance(mode, systemDark);

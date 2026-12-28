@@ -419,6 +419,7 @@ All of it is computed on your device from the entries already there.
 | **Tab** | **⇥** | Indent. From the title, go to the text (**Shift + Tab** goes back) |
 | **Ctrl + Z / Ctrl + Y** | **⌘Z / ⇧⌘Z** | Undo / redo |
 | **Ctrl + \\** | **⌘\\** | Show or hide the sidebar |
+| **Ctrl + + / − / 0** | **⌘+ / ⌘− / ⌘0** | Zoom in / out / back to normal (+ with Shift, if that's how you type it) |
 | **Ctrl + ,** | **⌘,** | Settings |
 | **Alt + L** | **⌘L** | Lock the journal |
 

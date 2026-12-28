@@ -19,6 +19,7 @@ import { useLock } from './hooks/useLock';
 import { useSync } from './hooks/useSync';
 import { useAppearance } from './hooks/useAppearance';
 import { useSetting } from './hooks/useSetting';
+import { useMediaQuery } from './hooks/useMediaQuery';
 import { useMediaIndex } from './hooks/useMediaIndex';
 import { useToday } from './hooks/useToday';
 import { sidebarInsights } from './lib/insights';
@@ -31,6 +32,8 @@ import { THIS_DEVICE, commandKeyHeld, keys } from './lib/platform';
 
 /** app_config key holding whether the sidebar is collapsed (local to this device). */
 const SIDEBAR_SETTING_KEY = 'sidebar_collapsed';
+/** No room for the sidebar beside a page. The window can't be made this narrow: it takes zooming in (Ctrl +). */
+const CRAMPED = '(max-width: 840px)';
 /** app_config key: 'false' hides entry text and photos in the list. */
 const PREVIEWS_SETTING_KEY = 'show_previews';
 /** app_config key: 'true' lets Suggestions look at the Pictures folder. */
@@ -67,7 +70,11 @@ export default function App() {
   const [section, setSection] = useState<Section>('all');
   const [filter, setFilter] = useState<EntryFilter>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // The sidebar is as the user left it. Where there's no room, it's closed unless they open it there.
+  const [sidebarSetting, setSidebarSetting] = useSetting(SIDEBAR_SETTING_KEY, 'false');
+  const cramped = useMediaQuery(CRAMPED);
+  const [openAnyway, setOpenAnyway] = useState(false);
+  const sidebarCollapsed = cramped ? !openAnyway : sidebarSetting === 'true';
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   // The journal sheet: undefined = shut, null = a new journal, else the one being edited.
@@ -135,22 +142,10 @@ export default function App() {
     });
   }, [resolved, surface]);
 
-  // ─── Sidebar ───────────────────────────────────────────────────
-  useEffect(() => {
-    let active = true;
-    window.electronAPI.settingsGet(SIDEBAR_SETTING_KEY).then((value) => {
-      if (active) setSidebarCollapsed(value === 'true');
-    });
-    return () => { active = false; };
-  }, []);
-
   const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((prev) => {
-      const next = !prev;
-      window.electronAPI.settingsSet(SIDEBAR_SETTING_KEY, next ? 'true' : 'false');
-      return next;
-    });
-  }, []);
+    if (cramped) setOpenAnyway((open) => !open);
+    else setSidebarSetting(sidebarCollapsed ? 'false' : 'true');
+  }, [cramped, sidebarCollapsed, setSidebarSetting]);
 
   // Something failed that nothing else reports (a new entry on a full disk, say):
   // tell the user, and list what's really stored.
