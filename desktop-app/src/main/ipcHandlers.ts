@@ -151,11 +151,8 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   purgeExpired();
   setInterval(purgeExpired, 6 * 60 * 60 * 1000);
 
-  // And a sync every 5 minutes, whatever happens. Also on coming back to the
-  // window: an entry left open here may have been added to on another device, and
-  // going on in the old version would replace the new one.
+  // And a sync every 5 minutes, whatever happens. (Also on coming back to the window: networkMonitor.ts.)
   setInterval(() => void sync(), 5 * 60 * 1000);
-  app.on('browser-window-focus', () => void sync());
 
   console.log('[ipc] All handlers registered');
 }

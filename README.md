@@ -102,7 +102,7 @@ custom_journal/
 
 - **Node.js 20+** and **npm** installed on your development machine
 - **Raspberry Pi 5** running Raspberry Pi OS Lite (64-bit) for the server
-- The server and client devices must be on the same network (or port-forwarded)
+- The server and your devices on the same network. To sync from anywhere else, join them with a private network such as [Tailscale](https://tailscale.com/). Don't open the server's port to the internet: the connection isn't encrypted
 
 ### 1. Set Up the Server (Raspberry Pi)
 
@@ -284,6 +284,7 @@ Uninstalling leaves `~/.config/Journal/` alone — your entries and media surviv
 | Lock screen | Full-window overlay: an opaque screen, with the page underneath hidden outright (`visibility: hidden` + `inert`) — no content leaks |
 | Server auth | JWT (HS256) with 24h expiry, auto-refresh on 401 (a recently-expired token can be exchanged for a new one) |
 | Password storage | bcrypt (12 rounds) on server |
+| Connection | Plain HTTP, meant for your home network: someone listening in there could read what's synced. An `https://` address works too, if you put the server behind an HTTPS proxy. On any other network the app sends nothing, unless the journal server itself answers there |
 | Developer tools | Off in the installed app, since they would show what's behind the lock screen. `npm run dev` and `npm start` have them |
 | Context isolation | Electron contextIsolation on + nodeIntegration off; renderer talks to the OS only through a locked-down preload bridge |
 | Content policy | The page can load only its own files and your photos and videos. Nothing comes from the internet, and a script hidden in an entry can't run |
