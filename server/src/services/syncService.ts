@@ -107,10 +107,9 @@ function newerSide(clientUpdatedAt: string, serverUpdatedAt: string): 'client' |
 }
 
 /**
- * Reconcile one kind of record. Each one the device sent is stored, unless ours
- * is newer. Returns the rows the device needs: our newer copies of what it sent,
- * and everything else that changed here since its last sync (all of it, on its
- * first).
+ * Reconcile one kind of record. Each one the device sent is stored if it's newer
+ * than ours. Returns the rows the device needs: our copies of the others, and
+ * everything else that changed here since its last sync (all of it, on its first).
  */
 function merge<Sent extends { id: string; updated_at: string }, Row extends { id: string; updated_at: string }>(
   table: SyncedTable,
@@ -123,9 +122,8 @@ function merge<Sent extends { id: string; updated_at: string }, Row extends { id
   const answer: Row[] = [];
   for (const record of sent) {
     const ours = find.get(userId, record.id) as Row | undefined;
-    const newer = ours ? newerSide(record.updated_at, ours.updated_at) : 'client';
-    if (newer === 'client') store(record, ours);
-    else if (newer === 'server') answer.push(ours!);
+    if (!ours || newerSide(record.updated_at, ours.updated_at) === 'client') store(record, ours);
+    else answer.push(ours); // even if both are the same age: they may differ, and shouldn't afterwards
   }
 
   const sentIds = new Set(sent.map((record) => record.id));
