@@ -4,7 +4,7 @@ import { BrowserWindow, dialog, shell } from 'electron';
 import { getAllEntries, getMedia, getNotebooks } from './database.js';
 import { renderEntryHtml } from './entryText.js';
 import * as mediaStore from './mediaStore.js';
-import { DEFAULT_NOTEBOOK_ID, type ExportOptions, type ExportResult, type JournalEntry, type JournalMedia } from '../shared/types.js';
+import { DEFAULT_NOTEBOOK_ID, type ExportOptions, type ExportResult, type JournalEntry, type JournalMedia, type MediaKind } from '../shared/types.js';
 
 /**
  * Export: entries written out as plain files (Markdown, text or JSON), to keep
@@ -56,8 +56,7 @@ export async function exportJournals(parent: BrowserWindow | null, options: Expo
   } else {
     const chosen = await chooseFolder(parent);
     if (chosen === null) return canceled;
-    root = path.join(chosen, baseName);
-    await fsp.mkdir(root, { recursive: true });
+    root = await makeNewFolder(chosen, baseName);
   }
 
   // Attachments first, so the text can name the files that were really copied.
@@ -110,17 +109,35 @@ export function revealExport(target: string): void {
 
 // ─── Rendering ───────────────────────────────────────────────
 
-function renderMarkdown(entry: JournalEntry, media: Map<string, ExportMedia>, heading: string, journals: JournalNames): string {
-  const body = renderEntryHtml(entry.content, {
-    markdown: true,
+/**
+ * An entry's text, with `describe` naming each photo and video where it is.
+ * Any the text doesn't mention (as in entries from version 1) go at the end.
+ */
+function renderBody(
+  entry: JournalEntry,
+  media: Map<string, ExportMedia>,
+  markdown: boolean,
+  describe: (kind: MediaKind, file: ExportMedia | undefined) => string
+): string {
+  const mentioned = new Set<string>();
+  const text = renderEntryHtml(entry.content, {
+    markdown,
     figure: (id, kind) => {
-      const found = id ? media.get(id) : undefined;
-      const label = kind === 'video' ? 'Video' : 'Photo';
-      if (found?.missing) return `_[${label} — not downloaded to this device]_`;
-      if (!found?.relPath) return `_[${label}]_`;
-      const url = encodeURI(found.relPath);
-      return kind === 'video' ? `[${label}](${url})` : `![${label}](${url})`;
+      mentioned.add(id);
+      return describe(kind, media.get(id));
     },
+  });
+  const others = [...media.values()].filter(({ record }) => record.journal_id === entry.id && !mentioned.has(record.id));
+  return [text, ...others.map((file) => describe(file.record.kind, file))].filter(Boolean).join('\n\n');
+}
+
+function renderMarkdown(entry: JournalEntry, media: Map<string, ExportMedia>, heading: string, journals: JournalNames): string {
+  const body = renderBody(entry, media, true, (kind, file) => {
+    const label = kind === 'video' ? 'Video' : 'Photo';
+    if (file?.missing) return `_[${label} — not downloaded to this device]_`;
+    if (!file?.relPath) return `_[${label}]_`;
+    const url = encodeURI(file.relPath);
+    return kind === 'video' ? `[${label}](${url})` : `![${label}](${url})`;
   });
   const meta = metaLine(entry, journals);
   const date = `*${longDate(entry.journal_date)}*`;
@@ -128,14 +145,10 @@ function renderMarkdown(entry: JournalEntry, media: Map<string, ExportMedia>, he
 }
 
 function renderPlainText(entry: JournalEntry, media: Map<string, ExportMedia>, journals: JournalNames): string {
-  const body = renderEntryHtml(entry.content, {
-    markdown: false,
-    figure: (id, kind) => {
-      const found = id ? media.get(id) : undefined;
-      const label = kind === 'video' ? 'video' : 'photo';
-      if (found?.missing) return `[${label}: not downloaded to this device]`;
-      return found?.relPath ? `[${label}: ${found.relPath}]` : `[${label}]`;
-    },
+  const body = renderBody(entry, media, false, (kind, file) => {
+    const label = kind === 'video' ? 'video' : 'photo';
+    if (file?.missing) return `[${label}: not downloaded to this device]`;
+    return file?.relPath ? `[${label}: ${file.relPath}]` : `[${label}]`;
   });
   const meta = metaLine(entry, journals);
   return [entry.title || 'Untitled', longDate(entry.journal_date), ...(meta ? [meta] : []), '', body || '(empty entry)', ''].join('\n');
@@ -152,7 +165,7 @@ function renderJson(entry: JournalEntry, media: Map<string, ExportMedia>, journa
     bookmarked: !!entry.bookmarked,
     location: entry.location ?? null,
     // The text to read, plus the original HTML so nothing is lost.
-    text: renderEntryHtml(entry.content, { markdown: false, figure: (_id, kind) => `[${kind === 'video' ? 'video' : 'photo'}]` }),
+    text: renderBody(entry, media, false, (kind) => (kind === 'video' ? '[video]' : '[photo]')),
     html: entry.content,
     media: [...media.values()]
       .filter((m) => m.record.journal_id === entry.id)
@@ -208,10 +221,24 @@ function longDate(iso: string): string {
   return d.toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-/** "2026-05-01-a-day-at-the-lake" */
+/** "2026-05-01-a-day-at-the-lake", in any alphabet */
 function fileStem(entry: JournalEntry): string {
-  const slug = entry.title.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  const words = entry.title.toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-');
+  const slug = [...words].slice(0, 60).join('').replace(/^-+|-+$/g, '');
   return `${dateStamp(entry.journal_date)}-${slug || 'untitled'}`;
+}
+
+/** Make a folder, adding -2, -3… to the name if there's one already (two exports in the same minute). */
+async function makeNewFolder(parent: string, name: string): Promise<string> {
+  for (let n = 1; ; n++) {
+    const folder = path.join(parent, n === 1 ? name : `${name}-${n}`);
+    try {
+      await fsp.mkdir(folder);
+      return folder;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+  }
 }
 
 /** Claim a file name, adding -2, -3… if it's taken. */
