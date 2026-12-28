@@ -35,15 +35,15 @@ export function useAutosave(
   const savedRef = useRef<EntryText>(initial);
   /** Edits not handed over yet: the whole entry as it was at the last edit. */
   const pendingRef = useRef<EntryText | null>(null);
-  /** How many saves the database hasn't answered yet, and a promise for when it has. */
+  /** How many saves the database hasn't answered yet, and a promise for when it has: did the latest one work? */
   const inFlight = useRef(0);
-  const answered = useRef<Promise<unknown>>(Promise.resolve());
+  const answered = useRef<Promise<boolean>>(Promise.resolve(true));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
   const captureRef = useRef(capture);
   captureRef.current = capture;
-  const flushRef = useRef<() => Promise<void>>(async () => {});
+  const flushRef = useRef<() => Promise<boolean>>(async () => true);
 
   const stopTimer = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -56,30 +56,32 @@ export function useAutosave(
     }, delay);
   };
 
-  const persist = useCallback(async (payload: EntryText) => {
+  const persist = useCallback(async (payload: EntryText): Promise<boolean> => {
     savedRef.current = payload;
     inFlight.current++;
     try {
       await onSaveRef.current(entryId, payload);
       if (!pendingRef.current) setSaveState('saved');
+      return true;
     } catch (err) {
       console.error('[editor] Save failed; will retry.', err);
-      if (savedRef.current !== payload) return; // a newer version has been handed over since
+      if (savedRef.current !== payload) return false; // a newer version has been handed over since
       pendingRef.current ??= payload;
       setSaveState('error');
       if (!timer.current) schedule(RETRY_DELAY_MS);
+      return false;
     } finally {
       inFlight.current--;
     }
   }, [entryId]);
 
-  /** Write any unsaved edits now, and wait for those already on their way. */
-  const flushSave = useCallback(async () => {
+  /** Write any unsaved edits now, and wait for those already on their way. False if they can't be written. */
+  const flushSave = useCallback((): Promise<boolean> => {
     stopTimer();
     const payload = pendingRef.current;
     pendingRef.current = null;
-    if (payload) answered.current = Promise.all([answered.current, persist(payload)]);
-    await answered.current;
+    if (payload) answered.current = Promise.all([persist(payload), answered.current]).then(([written]) => written);
+    return answered.current;
   }, [persist]);
   flushRef.current = flushSave;
 
@@ -89,7 +91,7 @@ export function useAutosave(
     if (!payload) return;
     pendingRef.current = payload;
     editedRef.current = true;
-    setSaveState('saving');
+    setSaveState((state) => (state === 'error' ? state : 'saving')); // an error stays until a save works
     stopTimer();
     schedule(SAVE_DELAY_MS);
   }, []);

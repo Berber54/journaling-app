@@ -75,6 +75,7 @@ export default function App() {
   // Entry ids ticked when the export sheet opens; null means it's shut.
   const [exportSelection, setExportSelection] = useState<string[] | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const [placesMenu, setPlacesMenu] = useState<{ anchor: AnchorRect; items: MenuEntry[]; opener: Element | null } | null>(null);
   const [query, setQuery] = useState('');
   // Nothing of the journal is put on the page until it has been unlocked once.
@@ -151,20 +152,32 @@ export default function App() {
     });
   }, []);
 
+  // Something failed that nothing else reports (a new entry on a full disk, say):
+  // tell the user, and list what's really stored.
+  useEffect(() => {
+    const onFailure = (event: PromiseRejectionEvent) => {
+      setFailure(event.reason instanceof Error ? event.reason.message : String(event.reason));
+      refresh().catch(() => {});
+    };
+    window.addEventListener('unhandledrejection', onFailure);
+    return () => window.removeEventListener('unhandledrejection', onFailure);
+  }, [refresh]);
+
   // ─── Navigation ────────────────────────────────────────────────
-  /** Leave the open entry the way Done does (saved, tidied, blank ones dropped). */
-  const leaveEditor = useCallback(async () => {
-    if (editorRef.current) await editorRef.current.close();
-  }, []);
+  /**
+   * Leave the open entry the way Done does (saved, tidied, blank ones dropped).
+   * False if its words can't be saved: then it stays open, and says so.
+   */
+  const leaveEditor = useCallback(async () => !editorRef.current || editorRef.current.close(), []);
 
   const selectSection = useCallback(async (next: Section) => {
-    await leaveEditor();
+    if (!(await leaveEditor())) return;
     if (next !== section) setFilter('all');
     setSection(next);
   }, [leaveEditor, section]);
 
   const openEntry = useCallback(async (id: string) => {
-    if (editingId && editingId !== id) await leaveEditor();
+    if (editingId && editingId !== id && !(await leaveEditor())) return;
     setEditingId(id);
   }, [editingId, leaveEditor]);
 
@@ -185,7 +198,7 @@ export default function App() {
     if (isStarting.current) return;
     isStarting.current = true;
     try {
-      await leaveEditor();
+      if (!(await leaveEditor())) return;
       const entry = await create({ title: '', content: '', journal_date: new Date().toISOString(), notebook_id: targetNotebook, ...init });
       freshIds.current.add(entry.id);
       if (prepare) await prepare(entry);
@@ -268,7 +281,7 @@ export default function App() {
       await saveNotebook(editing.id, input);
     } else {
       const nb = await createNotebook(input);
-      await leaveEditor();
+      if (!(await leaveEditor())) return;
       setFilter('all');
       setSection(`nb:${nb.id}`);
     }
@@ -318,7 +331,7 @@ export default function App() {
 
   // ─── Keyboard ──────────────────────────────────────────────────
   const sheetOpen =
-    settingsOpen || suggestionsOpen || notebookSheet !== undefined || exportSelection !== null || confirm !== null;
+    settingsOpen || suggestionsOpen || notebookSheet !== undefined || exportSelection !== null || confirm !== null || failure !== null;
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // A sheet is modal: nothing behind it should react to shortcuts.
@@ -589,6 +602,15 @@ export default function App() {
               void action();
             }}
             onCancel={() => setConfirm(null)}
+          />
+        )}
+
+        {failure && (
+          <ConfirmDialog
+            title="That Didn’t Work"
+            message={`If the disk is full, make some room and try again. (${failure})`}
+            cancelLabel="OK"
+            onCancel={() => setFailure(null)}
           />
         )}
       </div>

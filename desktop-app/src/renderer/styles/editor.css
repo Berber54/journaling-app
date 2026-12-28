@@ -26,6 +26,13 @@
   animation: riseIn 0.28s var(--ease-out);
 }
 
+/* What went wrong stays in view, however far down the entry is scrolled. */
+.editor-notices {
+  position: sticky;
+  top: calc(var(--titlebar-height) + 6px);
+  z-index: 25;
+}
+
 .editor-banner {
   display: flex;
   align-items: center;
@@ -33,7 +40,7 @@
   margin-bottom: 14px;
   padding: 10px 12px 10px 14px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, var(--editor));
   color: var(--danger);
   font-size: 13px;
   line-height: 1.4;

@@ -53,8 +53,8 @@ import '../styles/editor.css';
 
 /** What App can ask of an open editor. */
 export interface EditorHandle {
-  /** Leave the entry as Done would: write everything, tidy files, report back via onClose. */
-  close: () => Promise<void>;
+  /** Leave the entry as Done would: write everything, tidy files, report back via onClose. False if it has to stay open. */
+  close: () => Promise<boolean>;
 }
 
 export interface EditorCloseInfo {
@@ -256,28 +256,36 @@ export default function JournalEditor({
     return removed;
   }, [savedRef, editedRef]);
 
-  /** Leaving the entry: everything written, then unused files tidied away. */
-  const finalize = useCallback(async () => {
-    await flushSave();
-    // A failed write leaves the old version on disk, which may still use the files: keep them all.
-    if (!isSettled()) return;
+  /** Leaving the entry: everything written, then unused files tidied away. False if the words can't be written. */
+  const finalize = useCallback(async (): Promise<boolean> => {
+    do {
+      // (The old version, still on disk, may use the files: they're all kept.)
+      if (!(await flushSave())) return false;
+    } while (!isSettled()); // something was typed meanwhile
     const removed = takeRemovedMedia();
     // Best effort: a leftover file does no harm.
     await Promise.allSettled(removed.map((id) => window.electronAPI.mediaDelete(id)));
     if (removed.length > 0) onMediaChangedRef.current();
+    return true;
   }, [flushSave, isSettled, takeRemovedMedia]);
 
   // The window is closing. Ordinary calls might not finish before the page is
   // gone, so all that's left to do goes into one that blocks until it's done.
   useEffect(() => {
-    const onBeforeUnload = () => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
       const discard = isNew && isEntryEmptyNow();
-      const result = window.electronAPI.entryCloseSync(entryId, { unsaved: takeUnsaved(), removedMedia: takeRemovedMedia(), discard });
-      if (!result.ok) console.error('[editor] Final save failed:', result.error);
+      const unsaved = takeUnsaved();
+      const removedMedia = takeRemovedMedia();
+      const { ok } = window.electronAPI.entryCloseSync(entryId, { unsaved, removedMedia, discard });
+      if (ok || discard || !unsaved) return;
+      // These words are nowhere but here. Go on as before, and keep the window open (index.ts asks what to do).
+      queueSave();
+      for (const id of removedMedia) sessionIdsRef.current.add(id);
+      event.preventDefault();
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [entryId, isNew, isEntryEmptyNow, takeUnsaved, takeRemovedMedia]);
+  }, [entryId, isNew, isEntryEmptyNow, queueSave, takeUnsaved, takeRemovedMedia]);
 
   // Locking writes at once too. Alt-tabbing away locks the journal, so the
   // words typed just before it must already be on disk.
@@ -762,11 +770,12 @@ export default function JournalEditor({
   };
   const activeIf = (kind: PopoverState['kind']) => (popover?.kind === kind ? 'is-active' : '');
 
-  const close = useCallback(async () => {
+  const close = useCallback(async (): Promise<boolean> => {
     const empty = isEntryEmptyNow();
     setPopover(null);
-    await finalize();
+    if (!(await finalize())) return false;
     onClose({ empty });
+    return true;
   }, [isEntryEmptyNow, finalize, onClose]);
 
   useImperativeHandle(ref, () => ({ close }), [close]);
@@ -781,7 +790,7 @@ export default function JournalEditor({
       onSelect: () => togglePopover('location', locationBtnRef.current ?? moreBtnRef.current),
     },
     // The export reads the database, so the latest words go in first.
-    { label: 'Export Entry…', icon: <Share size={17} />, disabled: isNew && isEntryEmptyNow(), onSelect: () => { void flushSave().then(onExport); } },
+    { label: 'Export Entry…', icon: <Share size={17} />, disabled: isNew && isEntryEmptyNow(), onSelect: () => { void flushSave().then((written) => { if (written) onExport(); }); } },
     { kind: 'separator' },
     ...moveItems(notebooks, notebook.id, (id) => onUpdateMeta({ notebook_id: id })),
     { label: 'Delete Entry', icon: <Trash size={17} />, destructive: true, onSelect: onRequestDelete },
@@ -850,14 +859,21 @@ export default function JournalEditor({
         </header>
 
         <div className="editor-page" onDragOver={handleDragOver} onDrop={handleDrop}>
-          {mediaError && (
-            <div className="editor-banner" role="alert">
-              <span>{mediaError}</span>
-              <button type="button" onClick={() => setMediaError(null)} aria-label="Dismiss">
-                <Xmark size={14} strokeWidth={2.4} />
-              </button>
-            </div>
-          )}
+          <div className="editor-notices" role="alert">
+            {saveState === 'error' && (
+              <div className="editor-banner">
+                Your latest words couldn’t be saved. Is the disk full? Journal keeps trying, so leave this entry open.
+              </div>
+            )}
+            {mediaError && (
+              <div className="editor-banner">
+                <span>{mediaError}</span>
+                <button type="button" onClick={() => setMediaError(null)} aria-label="Dismiss">
+                  <Xmark size={14} strokeWidth={2.4} />
+                </button>
+              </div>
+            )}
+          </div>
 
           <div className="editor-dateline">
             <button type="button" className="editor-date" onMouseDown={keepFocus} onClick={(e) => togglePopover('date', e.currentTarget)} title="Change date">

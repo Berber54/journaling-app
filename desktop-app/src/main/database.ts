@@ -374,13 +374,14 @@ export function updateEntry(id: string, updates: Partial<JournalEntry>): Journal
   return getEntry(id)!;
 }
 
-/** Finish with an entry that was open when the window closed. */
+/**
+ * Finish with an entry that was open when the window closed. Files go last:
+ * until the new words are stored, the old ones may still use them.
+ */
 export function closeEntry(id: string, { unsaved, removedMedia, discard }: EntryClosing): void {
-  db.transaction(() => {
-    if (discard) return purgeEntry(id);
-    if (unsaved) updateEntry(id, unsaved);
-    for (const mediaId of removedMedia) deleteMedia(mediaId);
-  })();
+  if (discard) return purgeEntry(id);
+  if (unsaved) updateEntry(id, unsaved);
+  for (const mediaId of removedMedia) deleteMedia(mediaId);
 }
 
 /** Move to Recently Deleted: a tombstone that keeps its words and photos for 30 days. */

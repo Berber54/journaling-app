@@ -406,7 +406,7 @@ All of it is computed on your device from the entries already there.
 
 **Lock.** **Settings → Lock → Require Password** decides how soon leaving the window locks the journal: *Immediately* (the default), or after 1, 5 or 15 minutes, or an hour. Coming back before then cancels the lock. **Alt + L** (**Cmd + L** on a Mac) always locks at once, and so does putting the computer to sleep. Locking never closes an open entry: after you unlock, it's exactly where you left it, caret and undo history included.
 
-**Saving.** Entries save as you type, after a short pause. Every way of leaving also writes immediately: switching windows, locking, minimising, closing the window, Done, opening another entry, or **Ctrl + S** (**Cmd + S**). Closing the window uses a blocking write, so the app doesn't finish closing until your last words are on disk. If a write ever fails, the editor shows *Not saved yet — retrying*, tries again every few seconds, and keeps your edits until it succeeds.
+**Saving.** Entries save as you type, after a short pause. Every way of leaving also writes immediately: switching windows, locking, minimising, closing the window, Done, opening another entry, or **Ctrl + S** (**Cmd + S**). Closing the window uses a blocking write, so the app doesn't finish closing until your last words are on disk. If a write ever fails (the disk is full, say), the entry says so, tries again every few seconds, and stays open until your words are saved; closing the window then asks first.
 
 | Windows and Linux | Mac | Action |
 |---|---|---|

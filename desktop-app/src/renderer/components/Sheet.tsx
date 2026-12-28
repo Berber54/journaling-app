@@ -58,14 +58,16 @@ export function Sheet({ title, onClose, width = 560, className = '', footer, chi
 interface ConfirmDialogProps {
   title: string;
   message: string;
-  confirmLabel: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
   destructive?: boolean;
-  onConfirm: () => void;
+  /** Left out when there's nothing to decide: then there's only the one button. */
+  onConfirm?: () => void;
   onCancel: () => void;
 }
 
-/** A small alert in Apple's style: app icon, bold title, message, two buttons. */
-export function ConfirmDialog({ title, message, confirmLabel, destructive = false, onConfirm, onCancel }: ConfirmDialogProps) {
+/** A small alert in Apple's style: app icon, bold title, message, one or two buttons. */
+export function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Cancel', destructive = false, onConfirm, onCancel }: ConfirmDialogProps) {
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const cancelCb = useRef(onCancel);
   cancelCb.current = onCancel;
@@ -92,11 +94,13 @@ export function ConfirmDialog({ title, message, confirmLabel, destructive = fals
         <p className="alert-message">{message}</p>
         <div className="alert-actions">
           <button ref={cancelRef} type="button" className="btn btn-secondary" onClick={onCancel}>
-            Cancel
+            {cancelLabel}
           </button>
-          <button type="button" className={`btn ${destructive ? 'btn-destructive' : 'btn-primary'}`} onClick={onConfirm}>
-            {confirmLabel}
-          </button>
+          {onConfirm && (
+            <button type="button" className={`btn ${destructive ? 'btn-destructive' : 'btn-primary'}`} onClick={onConfirm}>
+              {confirmLabel}
+            </button>
+          )}
         </div>
       </div>
     </div>

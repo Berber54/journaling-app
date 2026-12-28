@@ -1,14 +1,14 @@
 // First, before anything opens the database: decides where the journal lives,
 // and makes sure no other copy of the app has it open.
-import './dataDir.js';
-import { app, BrowserWindow, globalShortcut, nativeTheme, powerMonitor, protocol, type BrowserWindowConstructorOptions } from 'electron';
+import { cannotStart } from './dataDir.js';
+import { app, BrowserWindow, dialog, globalShortcut, nativeTheme, powerMonitor, protocol, type BrowserWindowConstructorOptions } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerIpcHandlers } from './ipcHandlers.js';
 import { startNetworkMonitor, stopNetworkMonitor } from './networkMonitor.js';
 import { getConfig } from './database.js';
 import { MEDIA_SCHEME_PRIVILEGES, registerMediaProtocol } from './mediaProtocol.js';
-import { attachLockPolicy } from './lockPolicy.js';
+import { attachLockPolicy, holdLockForDialog } from './lockPolicy.js';
 import { createTray, destroyTray, hasTray } from './tray.js';
 import { APPEARANCE_SETTING_KEY, SURFACE_COLORS, SYMBOL_COLORS, TITLEBAR_HEIGHT, resolveAppearance, resolveAppearanceMode } from '../shared/themes.js';
 
@@ -121,7 +121,32 @@ function createWindow(): void {
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
+  // The page crashed (out of memory, say): start it afresh, at the lock screen, rather
+  // than leave the window blank. Not if it crashes again right away, though.
+  let lastCrash = -Infinity;
+  win.webContents.on('render-process-gone', (_event, { reason }) => {
+    console.error('[window] The page crashed:', reason);
+    if (!win.isDestroyed() && performance.now() - lastCrash > 10_000) win.reload();
+    lastCrash = performance.now();
+  });
+
   attachLockPolicy(win, sendLock);
+
+  // The page objects to being closed: the last words written can't be saved (see JournalEditor.tsx).
+  win.webContents.on('will-prevent-unload', (event) => {
+    showWindow();
+    holdLockForDialog();
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      message: 'Your latest words couldn’t be saved.',
+      detail: 'Is the disk full? Keep Journal open and make some room, and they’ll be saved by themselves. If you close it now, they’re lost.',
+      buttons: ['Keep Open', 'Close Anyway'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (choice === 1) event.preventDefault(); // overrules the page: the window closes
+    else isQuitting = false;
+  });
 
   // Linux: closing hides to the tray (and locks, since it's out of sight).
   win.on('close', (event) => {
@@ -172,7 +197,10 @@ function start(): void {
   app.on('activate', showWindow); // Mac: its dock icon was clicked
 }
 
-void app.whenReady().then(start);
+app.whenReady().then(() => {
+  start();
+  process.off('uncaughtException', cannotStart); // from here on, one thing going wrong doesn't end the app
+}).catch(cannotStart);
 
 app.on('before-quit', () => {
   isQuitting = true;
