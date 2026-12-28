@@ -13,8 +13,8 @@ export const PLATFORM: Platform = (() => {
 
 export const IS_MAC = PLATFORM === 'mac';
 
-/** "this PC", "this Mac" or "this computer", as in "stays on this PC". */
-export const THIS_DEVICE = IS_MAC ? 'this Mac' : PLATFORM === 'linux' ? 'this computer' : 'this PC';
+/** As in "stays on this PC". */
+export const THIS_DEVICE = IS_MAC ? 'this Mac' : 'this PC';
 
 /** Whose light/dark setting "Automatic" follows. */
 export const SYSTEM_APPEARANCE_OWNER = IS_MAC ? 'macOS’' : PLATFORM === 'linux' ? 'your desktop’s' : 'Windows’';
