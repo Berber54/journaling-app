@@ -7,6 +7,7 @@ fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
 
 const db: Database.Database = new Database(config.dbPath);
 db.pragma('journal_mode = WAL');
+db.pragma('synchronous = FULL'); // what's stored is on the disk itself, so a power cut can't undo it
 db.pragma('busy_timeout = 5000');
 
 // ─── Tables ──────────────────────────────────────────────────
@@ -19,9 +20,11 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
   );
 
-  -- One row: the latest time given out by nextStamp(), below.
-  CREATE TABLE IF NOT EXISTS sync_clock (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+  -- A row for each time the server was started: the first and the latest time
+  -- nextStamp() gave out while it ran (see below).
+  CREATE TABLE IF NOT EXISTS sync_runs (
+    run INTEGER PRIMARY KEY,
+    first TEXT NOT NULL,
     last TEXT NOT NULL
   );
 `);
@@ -29,12 +32,14 @@ db.exec(`
 /** The tables that sync, each with the columns of its own. */
 const SYNCED_TABLES = {
   // Entries. (An entry is called a journal everywhere on the server.)
+  // `bookmarked` is NULL if only an app or server older than version 1.1 has stored
+  // it: then its journal (notebook_id), bookmark and place aren't known here.
   journals: `
     title TEXT NOT NULL DEFAULT '',
     content TEXT NOT NULL DEFAULT '',
     journal_date TEXT NOT NULL,
     notebook_id TEXT,
-    bookmarked INTEGER NOT NULL DEFAULT 0,
+    bookmarked INTEGER,
     location TEXT`,
   // The journals that entries are filed in, "notebooks" in code.
   notebooks: `
@@ -89,10 +94,7 @@ function createTable(table: SyncedTable): void {
 
 // ─── The sync clock ──────────────────────────────────────────
 
-/** The latest time nextStamp() has given out ('' before the first). */
-export function lastStamp(): string {
-  return (db.prepare('SELECT last FROM sync_clock').pluck().get() as string | undefined) ?? '';
-}
+const thisRun = db.prepare('SELECT COALESCE(MAX(run), 0) + 1 FROM sync_runs').pluck().get() as number;
 
 /**
  * The time to put on the next change stored here. It's always later than every
@@ -100,9 +102,22 @@ export function lastStamp(): string {
  * can, after a power cut), so "everything changed since X" never skips a change.
  */
 export function nextStamp(): string {
-  const stamp = new Date(Math.max(Date.now(), (Date.parse(lastStamp()) || 0) + 1)).toISOString();
-  db.prepare('INSERT OR REPLACE INTO sync_clock (id, last) VALUES (1, ?)').run(stamp);
+  const last = db.prepare('SELECT MAX(last) FROM sync_runs').pluck().get() as string | null;
+  const stamp = new Date(Math.max(Date.now(), last ? Date.parse(last) + 1 : 0)).toISOString();
+  db.prepare(
+    `INSERT INTO sync_runs (run, first, last) VALUES (@thisRun, @stamp, @stamp)
+     ON CONFLICT (run) DO UPDATE SET last = @stamp`
+  ).run({ thisRun, stamp });
   return stamp;
+}
+
+/**
+ * Did this server give out this time, as far as it remembers? If not, the device
+ * has it from another server, or from this one before it was put back from a
+ * backup: the time between the backup and the restore belongs to no run.
+ */
+export function gaveOut(time: string): boolean {
+  return db.prepare('SELECT 1 FROM sync_runs WHERE ? BETWEEN first AND last').get(time) !== undefined;
 }
 
 // ─── Making the tables, or upgrading an older version's ──────
@@ -155,6 +170,8 @@ db.transaction(() => {
     db.exec(`DROP TABLE old_${table}`);
     console.log(`[database] Upgraded ${table} (${countRows(table)} rows)`);
   }
+  // The times that devices have so far were given out by the older version.
+  if (outdated.length > 0) db.exec("UPDATE sync_runs SET first = ''");
 })();
 db.pragma('foreign_keys = ON');
 

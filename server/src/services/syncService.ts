@@ -1,4 +1,4 @@
-import db, { lastStamp, nextStamp, type SyncedTable } from '../database.js';
+import db, { gaveOut, nextStamp, type SyncedTable } from '../database.js';
 import type {
   ConflictRecord,
   EntryLocation,
@@ -44,9 +44,9 @@ function encodeLocation(loc: EntryLocation | null | undefined): string | null {
   return loc ? JSON.stringify({ name: loc.name, detail: loc.detail, lat: loc.lat, lon: loc.lon }) : null;
 }
 
-/** A stored entry as it goes out, always with its v3 fields (older apps ignore them). */
+/** A stored entry as it goes out: with its journal, bookmark and place, if they're known (older apps ignore them). */
 export function entryFromRow(row: JournalRow): JournalEntry {
-  return {
+  const entry = {
     id: row.id,
     title: row.title,
     content: row.content,
@@ -54,10 +54,9 @@ export function entryFromRow(row: JournalRow): JournalEntry {
     created_at: row.created_at,
     updated_at: row.updated_at,
     deleted: row.deleted === 1,
-    notebook_id: row.notebook_id ?? null,
-    bookmarked: row.bookmarked === 1,
-    location: parseLocation(row.location),
   };
+  if (row.bookmarked === null) return entry;
+  return { ...entry, notebook_id: row.notebook_id, bookmarked: row.bookmarked === 1, location: parseLocation(row.location) };
 }
 
 function notebookFromRow(row: NotebookRow): NotebookRecord {
@@ -159,7 +158,7 @@ async function adoptLegacyImages(userId: string, images: SyncImage[]): Promise<M
   const adopted: MediaRecord[] = [];
   for (const image of images) {
     const existing = db.prepare('SELECT id FROM media WHERE id = ? AND user_id = ?').get(image.id, userId);
-    if (existing) continue;
+    if (existing && !image.deleted) continue;
 
     const base = { id: image.id, journal_id: image.journal_id, created_at: image.created_at, updated_at: image.updated_at };
     if (image.deleted || !image.data) {
@@ -188,11 +187,11 @@ export async function processSync(userId: string, request: SyncRequest): Promise
   const staleBlobs = new Set<string>();
 
   const response = db.transaction((): SyncResponse => {
-    // When the device last synced, by this server's clock. A time later than any
-    // given out here comes from another server, or from before this one was
-    // restored from a backup: that device has to be sent everything again.
+    // When the device last synced, by this server's clock. If that time isn't one
+    // of ours, the device is sent everything again, and `complete` in the answer
+    // tells it to send back whatever is missing here.
     const lastSync = request.lastSyncTimestamp && new Date(request.lastSyncTimestamp).toISOString();
-    const since = lastSync && lastSync <= lastStamp() ? lastSync : null;
+    const since = lastSync && gaveOut(lastSync) ? lastSync : null;
     // Everything stored below gets this time, and so does the answer. So the
     // device's next sync starts right after its own changes.
     const stamp = nextStamp();
@@ -212,7 +211,7 @@ export async function processSync(userId: string, request: SyncRequest): Promise
         // editing an entry on an old device mustn't unfile it, unbookmark it or
         // take it off the map.
         e.notebook_id !== undefined ? e.notebook_id : ours?.notebook_id ?? null,
-        e.bookmarked !== undefined ? (e.bookmarked ? 1 : 0) : ours?.bookmarked ?? 0,
+        e.bookmarked !== undefined ? (e.bookmarked ? 1 : 0) : ours?.bookmarked ?? null,
         e.location !== undefined ? encodeLocation(e.location) : ours?.location ?? null
       )
     );
@@ -230,8 +229,10 @@ export async function processSync(userId: string, request: SyncRequest): Promise
       `INSERT OR REPLACE INTO media (user_id, id, journal_id, kind, mime, bytes, sha256, created_at, updated_at, changed_at, deleted)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
+    const eraseV1Photo = db.prepare("UPDATE journal_images SET data = '', deleted = 1, updated_at = ?, changed_at = ? WHERE user_id = ? AND id = ?");
     const media = merge<MediaRecord, MediaRow>('media', userId, clientMedia, since, (m, ours) => {
       putMedia.run(userId, m.id, m.journal_id, m.kind, m.mime, m.bytes, m.sha256, m.created_at, m.updated_at, stamp, m.deleted ? 1 : 0);
+      if (m.deleted) eraseV1Photo.run(m.updated_at, stamp, userId, m.id); // deleted here means gone everywhere
       // The file was deleted, or the record now describes different bytes:
       // either way the stored file is wrong. It goes, and the device uploads
       // again against the new checksum.

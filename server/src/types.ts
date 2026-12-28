@@ -9,9 +9,9 @@ export interface JournalEntry {
   updated_at: string;
   deleted: boolean;
   // ── Protocol v3 ──
-  // Optional on the way in: clients older than v3 never send them, and a
-  // field that's missing leaves the stored value alone (see processSync).
-  // Always present on the way out.
+  // Missing if whoever sends the entry doesn't know them: an app older than v3,
+  // or this server about an entry it has only had from one. A missing field
+  // means "keep yours", which isn't the same as null or false.
   notebook_id?: string | null;
   bookmarked?: boolean;
   location?: EntryLocation | null;
@@ -144,7 +144,8 @@ export interface JournalRow {
   updated_at: string;
   deleted: number;
   notebook_id: string | null;
-  bookmarked: number;
+  /** NULL if this server doesn't know its journal, bookmark and place (see database.ts). */
+  bookmarked: number | null;
   location: string | null;
 }
 

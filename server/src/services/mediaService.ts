@@ -189,7 +189,7 @@ async function finalize(row: MediaRow): Promise<MediaStatus> {
     );
   }
 
-  await fsp.rename(part, blobPath(row.user_id, row.id));
+  await moveIntoPlace(row.user_id, row.id);
 
   // A row created by a legacy client may not have carried a checksum; record
   // the one we computed so later transfers can be verified against it.
@@ -235,10 +235,25 @@ export function parseDataUrl(data: string): { mime: string; buf: Buffer } | null
 /** Store bytes we already hold in memory, e.g. a decoded base64 image. */
 export async function writeBlob(userId: string, id: string, data: Buffer): Promise<string> {
   await ensureUserDir(userId);
-  const part = partPath(userId, id);
-  await fsp.writeFile(part, data);
-  await fsp.rename(part, blobPath(userId, id));
+  await fsp.writeFile(partPath(userId, id), data);
+  await moveIntoPlace(userId, id);
   return sha256Buffer(data);
+}
+
+/**
+ * Give a complete part file its final name. First its bytes, then the new name
+ * are written through to the disk: the device that sent it won't send it twice,
+ * so a power cut mustn't undo it.
+ */
+async function moveIntoPlace(userId: string, id: string): Promise<void> {
+  const file = await fsp.open(partPath(userId, id), 'r+');
+  try {
+    await file.sync();
+    await fsp.rename(partPath(userId, id), blobPath(userId, id));
+    await file.sync();
+  } finally {
+    await file.close();
+  }
 }
 
 /** Drop the bytes for a tombstoned or replaced file. */

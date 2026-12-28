@@ -6,11 +6,12 @@ import { kindForMime, parseDataUrl, writeBlob } from './mediaService.js';
  * One-time lift of v1 image rows (base64 text in SQLite) into v2 media rows
  * (metadata here, bytes on disk).
  *
- * The original `journal_images` rows are deliberately left untouched. Clearing
- * them would halve the database, but a v1 client that pulled a row with empty
- * bytes would overwrite the copy it still holds locally — destroying photos on
- * an old device to save space here. See ARCHITECTURE §8.8 for the manual
- * reclaim once every device is on v2.
+ * The original `journal_images` rows are deliberately left untouched, until
+ * their photo is deleted. Clearing them would halve the database, but a v1
+ * client that pulled a row with empty bytes would overwrite the copy it still
+ * holds locally — destroying photos on an old device to save space here. Once no
+ * device runs version 1 any more, the space can be won back by hand:
+ * UPDATE journal_images SET data = ''; VACUUM;
  */
 
 export async function migrateLegacyImages(): Promise<void> {
