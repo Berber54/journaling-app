@@ -18,7 +18,7 @@ A private, offline-first journaling app that syncs across all your devices via a
 - **Cross-Platform** — Native apps for Windows, macOS and Linux (iPhone planned)
 - **Offline-First** — Write anytime, anywhere. Entries sync when you're back online
 - **Self-Hosted Sync** — Your Raspberry Pi is the server. Your data never leaves your network
-- **Instant Lock** — Hotkey lock (Alt+L on Windows and Linux, Cmd+L on a Mac), auto-lock on focus loss and minimize — immediately, or after a delay you choose (1 minute to 1 hour)
+- **Instant Lock** — Hotkey lock (Alt+L on Windows and Linux, Cmd+L on a Mac), auto-lock on focus loss and minimize — immediately, or after a delay you choose (1 minute to 1 hour) — and whenever the computer goes to sleep
 - **Passphrase Protection** — Any-character passphrase (min 6 chars), bcrypt-hashed. No content visible when locked
 - **Windows Hello / Touch ID** — Optional fingerprint, face or device-PIN unlock on Windows, and Touch ID on a Mac
 - **Rich-Text Editor** — Bold, italic, underline, strikethrough, bulleted and numbered lists, and text colours
@@ -26,7 +26,7 @@ A private, offline-first journaling app that syncs across all your devices via a
 - **Media Sync That Handles Real Files** — Photos and videos sync to every device over resumable transfers. A 900 MB clip that loses wifi at 95% picks up where it stopped instead of starting over
 - **Export to Files** — Write out all your entries or just the ones you pick, as Markdown, plain text or JSON, with each entry's journal, place and bookmark. Hand the files to an AI tool of your choosing, move them into another app, or keep a readable backup. Runs entirely on your device
 - **Editable Timestamps** — Backdate entries when importing from other journals
-- **Auto-Sync** — Syncs on save, on reconnect, and every 5 minutes in the background
+- **Auto-Sync** — Syncs on save, on reconnect, on coming back to the window, and every 5 minutes in the background
 
 ---
 
@@ -66,14 +66,13 @@ A private, offline-first journaling app that syncs across all your devices via a
 
 ```
 custom_journal/
-├── ARCHITECTURE.md          ← Master reference (schema, API, sync protocol)
 ├── README.md                ← You are here
 ├── server/                  ← Raspberry Pi 5 server
 │   ├── src/
 │   │   ├── index.ts         # Express entry point
 │   │   ├── database.ts      # SQLite setup + schema
 │   │   ├── routes/          # Auth, journals, sync, health endpoints
-│   │   ├── services/        # Business logic (auth, CRUD, sync)
+│   │   ├── services/        # Business logic (auth, CRUD, sync, media files)
 │   │   └── middleware/      # JWT auth, error handling, logging
 │   └── scripts/
 │       ├── install.sh       # RPi installation script
@@ -133,7 +132,9 @@ Update the server before or along with the apps. An older server still syncs, wi
 
 > **Backups:** back up both the database (`DB_PATH`) *and* the media directory (`MEDIA_PATH`). Metadata without blobs leaves every device showing placeholders that never resolve; blobs without metadata are unaddressable files named by UUID.
 >
-> **Restoring, or moving to another server:** log in again on each device, in **Settings → Sync**. That makes it compare everything with the server and send whatever the server doesn't have.
+> **Restoring a backup:** put both back and start the server. At its next sync, each device notices that the server has forgotten something, compares everything with it, and sends whatever is missing. (An app older than 1.2.2 has to log in again for that.)
+>
+> **Moving to another server:** log in to it on each device, in **Settings → Sync**. The device then sends it whatever it doesn't have.
 
 ### 2. Build a Desktop App
 
@@ -231,9 +232,9 @@ it never needs rebuilding.
 
 | Artifact | Install |
 |---|---|
-| `Journal-1.2.1-linux-x64.pacman` | `sudo pacman -U dist-electron/Journal-1.2.1-linux-x64.pacman` |
-| `Journal-1.2.1-linux-x86_64.AppImage` | `chmod +x` and run — no install, needs `fuse2` |
-| `Journal-1.2.1-linux-amd64.deb` | `sudo dpkg -i …` on a Debian/Ubuntu box |
+| `Journal-1.2.2-linux-x64.pacman` | `sudo pacman -U dist-electron/Journal-1.2.2-linux-x64.pacman` |
+| `Journal-1.2.2-linux-x86_64.AppImage` | `chmod +x` and run — no install, needs `fuse2` |
+| `Journal-1.2.2-linux-amd64.deb` | `sudo dpkg -i …` on a Debian/Ubuntu box |
 
 The pacman package is named `journal` (not `custom-journal-linux`), so
 `pacman -Ql journal` and `sudo pacman -R journal` both work. It installs into
@@ -279,12 +280,14 @@ Uninstalling leaves `~/.config/Journal/` alone — your entries and media surviv
 |---------|---------------|
 | Local passphrase | Any-character passphrase (min 6), bcrypt-hashed (12 rounds), stored in local SQLite |
 | Biometric unlock | Windows Hello via WinRT `UserConsentVerifier`, or Touch ID on a Mac (opt-in; the passphrase always remains a fallback). Linux has no standard biometric API, so it uses the passphrase only |
-| Lock triggers | Alt+L (Windows, Linux) / Cmd+L (macOS) hotkey, window blur, window minimize — immediately by default, or after the delay set in Settings → Lock → Require Password |
+| Lock triggers | Alt+L (Windows, Linux) / Cmd+L (macOS) hotkey, window blur, window minimize — immediately by default, or after the delay set in Settings → Lock → Require Password — and the computer going to sleep |
 | Lock screen | Full-window overlay: an opaque screen, with the page underneath hidden outright (`visibility: hidden` + `inert`) — no content leaks |
 | Server auth | JWT (HS256) with 24h expiry, auto-refresh on 401 (a recently-expired token can be exchanged for a new one) |
 | Password storage | bcrypt (12 rounds) on server |
+| Developer tools | Off in the installed app, since they would show what's behind the lock screen. `npm run dev` and `npm start` have them |
 | Context isolation | Electron contextIsolation on + nodeIntegration off; renderer talks to the OS only through a locked-down preload bridge |
-| Data at rest | Local SQLite in Electron's userData directory |
+| Content policy | The page can load only its own files and your photos and videos. Nothing comes from the internet, and a script hidden in an entry can't run |
+| Data at rest | Local SQLite in Electron's userData directory. It isn't encrypted: the passphrase keeps people out of the app, not out of its files |
 | Exported files | Ordinary files outside the app's protection — not covered by the passphrase lock. Nothing is ever written without a save dialog you drove |
 
 ---
@@ -296,13 +299,16 @@ Uninstalling leaves `~/.config/Journal/` alone — your entries and media surviv
 - **Sync triggers**:
   1. After each create / edit / delete (debounced 3 seconds)
   2. On network reconnect (and once at startup as soon as the server is reachable)
-  3. Every 5 minutes (background)
-  4. Manual "Sync Now" button
-  5. Right after login or account registration
+  3. On coming back to the window, so an entry left open shows what was added to it elsewhere
+  4. Every 5 minutes (background)
+  5. Manual "Sync Now" button
+  6. Right after login or account registration
 
 When offline, all changes are saved locally with `synced=0`. When the network returns they are pushed automatically. If a conflict exists (same entry edited on two devices), the version with the later `updated_at` wins.
 
 Every record has two times. `updated_at` is when it was edited, by the clock of the device it was edited on; it decides which version wins. `changed_at` is when it last changed on the server, by the server's own clock; it decides what a device is sent, which is everything that changed since that device last synced. They have to be separate: an entry written offline on Monday that reaches the server on Friday has an old `updated_at`, but it's still news to your other devices.
+
+A device remembers when it last synced, by the server's clock, and the server remembers which times it has given out. If a device names one the server doesn't know, one of them has been restored or replaced. So the server sends everything it has, and the device sends back whatever isn't there.
 
 **Photos and video sync in two phases** (protocol v2):
 
@@ -313,7 +319,7 @@ A file arrives on another device as a correctly-sized "Downloading…" placehold
 
 > **Upgrading from an earlier build?** Your existing photos are migrated automatically on both the server and each device, keeping their ids so entries keep pointing at them. Update the server first: a new app talking to an old server refuses to sync rather than quietly leaving your media behind.
 
-**Journals, bookmarks and places** (protocol v3) travel in the same `POST /api/sync`. Each entry says which journal it's in, whether it's bookmarked and where it happened, and the request carries the journals themselves (name, colour, icon). Every one of these fields is optional: an app that doesn't send them leaves what the server already has untouched, so an older app can't wipe them by syncing.
+**Journals, bookmarks and places** (protocol v3) travel in the same `POST /api/sync`. Each entry says which journal it's in, whether it's bookmarked and where it happened, and the request carries the journals themselves (name, colour, icon). Every one of these fields is optional, both ways: whichever side doesn't know them leaves them out, and the other keeps what it has. So neither an older app nor a server that has only just been updated can wipe them.
 
 **Deleting** is synced too. A deleted entry keeps its words for 30 days in **Recently Deleted**, on every device, and **Recover** brings it back everywhere. After 30 days, or on **Delete Now**, its text, place and attachments are erased on every device and on the server; only an empty marker remains, so devices that were offline still learn it was deleted. Deleting a journal moves its entries to Recently Deleted.
 
@@ -329,9 +335,10 @@ Your entries can leave the app as ordinary files — to feed to an AI tool of yo
 
 | From | What gets ticked |
 |---|---|
-| Sidebar → **Export journals** | every entry |
-| An open entry → **Export this entry** | just that one |
-| Settings → Export → **Export journals…** | every entry |
+| The sidebar's **…** menu → **Export Entries…** | every entry |
+| The list's **…** menu → **Export … Entries…** | the entries it shows, such as one journal or a search |
+| An entry's **…** menu → **Export Entry…** | just that one |
+| Settings → Export → **Export Entries…** | every entry |
 
 The panel then lets you tick and untick individual entries, grouped by month.
 
@@ -339,8 +346,8 @@ The panel then lets you tick and untick individual entries, grouped by month.
 
 | Choice | Options |
 |---|---|
-| Format | **Markdown** (`.md`) — headings, dates, bold/italic preserved · **Plain text** (`.txt`) — just the words · **JSON** (`.json`) — every field, including the original HTML, for scripts |
-| Layout | **One file with every entry** (oldest first, separated by rules) or **one file per entry** (`2025-07-14-rain-on-the-roof.md`) |
+| Format | **Markdown** (`.md`) — headings, dates, bold, italics and lists preserved · **Plain text** (`.txt`) — just the words · **JSON** (`.json`) — every field, including the original HTML, for scripts |
+| Files | **One file with every entry** (oldest first, separated by rules) or **one file per entry** (`2025-07-14-rain-on-the-roof.md`) |
 | Photos and videos | Off by default. On, they're copied into a `media/` folder beside the text and linked from it |
 
 One file with no attachments gives you a save dialog and a single file exactly where you point it. Anything else asks for a folder and creates a dated `journal-export-…/` inside it.
@@ -391,10 +398,12 @@ The sidebar hides completely with its toolbar button or **Ctrl + \\** (**Cmd + \
 All of it is computed on your device from the entries already there.
 
 **Editor.**
+- Photos can be JPEG, PNG, GIF, WebP, AVIF, BMP or SVG. The HEIC photos an iPhone takes can't be shown, so save a copy as JPEG first.
+- Click a photo or video to select it. It then has handles to resize it and a small toolbar: how the text goes around it, where it stands, and a bin to remove it. **Delete** removes it, too. With the caret right beside a photo, the first **Backspace** or **Delete** only selects it, so a photo never disappears by accident.
 - The toolbar holds **Undo** and **Redo**; **Photo**, **Video**, **Location** and **Date**; **Aa** for formatting (bold, italic, underline, strikethrough, lists and colours); the prompts button; **…** (bookmark, journal, location, change date, export, delete); and **✓ Done**.
 - A brand-new entry left empty is discarded when you leave it, so blank entries never pile up.
 
-**Lock.** **Settings → Lock → Require Password** decides how soon leaving the window locks the journal: *Immediately* (the default), or after 1, 5 or 15 minutes, or an hour. Coming back before then cancels the lock. **Alt + L** (**Cmd + L** on a Mac) always locks at once. Locking never closes an open entry: after you unlock, it's exactly where you left it, caret and undo history included.
+**Lock.** **Settings → Lock → Require Password** decides how soon leaving the window locks the journal: *Immediately* (the default), or after 1, 5 or 15 minutes, or an hour. Coming back before then cancels the lock. **Alt + L** (**Cmd + L** on a Mac) always locks at once, and so does putting the computer to sleep. Locking never closes an open entry: after you unlock, it's exactly where you left it, caret and undo history included.
 
 **Saving.** Entries save as you type, after a short pause. Every way of leaving also writes immediately: switching windows, locking, minimising, closing the window, Done, opening another entry, or **Ctrl + S** (**Cmd + S**). Closing the window uses a blocking write, so the app doesn't finish closing until your last words are on disk. If a write ever fails, the editor shows *Not saved yet — retrying*, tries again every few seconds, and keeps your edits until it succeeds.
 
@@ -404,6 +413,7 @@ All of it is computed on your device from the entries already there.
 | **Ctrl + F** | **⌘F** | Search entries |
 | **Ctrl + S** | **⌘S** | Save now |
 | **Ctrl + B / I / U** | **⌘B / ⌘I / ⌘U** | Bold / italic / underline |
+| **Tab** | **⇥** | Indent. From the title, go to the text (**Shift + Tab** goes back) |
 | **Ctrl + Z / Ctrl + Y** | **⌘Z / ⇧⌘Z** | Undo / redo |
 | **Ctrl + \\** | **⌘\\** | Show or hide the sidebar |
 | **Ctrl + ,** | **⌘,** | Settings |
@@ -415,12 +425,15 @@ All of it is computed on your device from the entries already there.
 
 ## 🖥️ Platform Specifics
 
+### All three
+- Opening the app again shows the window that's already open. Two copies writing to one journal could damage it
+- `JOURNAL_USER_DATA=<folder>` starts the app on a separate data folder — database, media, settings and all — so changes can be tried without going near your real journal, even while it's open. With it set, `JOURNAL_PICTURES=<folder>` also points photo suggestions at a test folder instead of your Pictures
+
 ### Windows
 - No separate title strip: each pane's toolbar is the title bar, and Windows draws the minimise / maximise / close buttons over its top-right corner, recoloured to match whatever is under them (`titleBarStyle: 'hidden'` + `titleBarOverlay`)
 - Alt+L lock hotkey, Ctrl+\\ sidebar toggle, plus the shortcuts listed under [The Apple Journal design](#-the-apple-journal-design)
 - NSIS installer (`.exe`) — pinnable to taskbar, shows in Start Menu/Search
 - App quits on window close
-- `JOURNAL_USER_DATA=<folder>` starts the app on a separate data folder — database, media, settings and all — so changes can be tried without going near your real journal. It works the same in the macOS and Linux apps. With it set, `JOURNAL_PICTURES=<folder>` also points photo suggestions at a test folder instead of your Pictures
 
 ### macOS
 - Hidden title bar with the traffic lights inset at the top left of the sidebar (`titleBarStyle: 'hiddenInset'`). With the sidebar hidden, each toolbar's buttons start after them
@@ -435,8 +448,6 @@ All of it is computed on your device from the entries already there.
 - System tray icon with Show/Hide, Sync Now, Quit menu — *Sync Now* calls the sync
   engine directly in the main process, so it works while the window is hidden
 - Close minimizes to tray (app keeps running); the tray's *Quit* is what actually exits
-- Second launch focuses the running window instead of opening a duplicate
-  (`requestSingleInstanceLock`) — important because the app lives in the tray
 - `--hidden` flag for autostart support (see below)
 - `.pacman` (Arch), AppImage (portable) and `.deb` packages
 - `.desktop` file for application launcher integration; WM_CLASS is `journal`,
@@ -445,6 +456,7 @@ All of it is computed on your device from the entries already there.
   API, so it is stubbed to report unavailable and the password is always used.
   The biometric unlock button and its Settings switch don't appear.
 - User data lives in `~/.config/Journal/` (database *and* media store)
+- **Spelling** — Electron brings no spelling dictionary on Linux: it downloads one from Google the first time you write. Only the dictionary comes in; nothing you write goes out. Windows and macOS use their own spell checker, so there nothing is downloaded.
 
 To start hidden in the tray on login, drop this in `~/.config/autostart/journal.desktop`:
 
@@ -484,9 +496,9 @@ Hidden=false
 | PUT | `/media/:id?offset=N` | Yes | Upload raw bytes from byte N — resumable, streamed to disk |
 | GET | `/media/:id` | Yes | Download a file, whole or by `Range` (what video seeking uses) |
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) §7 for full request/response schemas, and §8 for the sync protocol.
+What each request and answer holds is spelled out in [`server/src/types.ts`](server/src/types.ts), and how syncing uses them in [Sync Protocol](#-sync-protocol).
 
-> Export is not in this table on purpose — it never touches the server. Entries are written to files straight from the device's own database, so it works offline. See [ARCHITECTURE.md](ARCHITECTURE.md) §11.
+> Export is not in this table on purpose — it never touches the server. Entries are written to files straight from the device's own database, so it works offline.
 
 ---
 
